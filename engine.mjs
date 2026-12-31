@@ -30,7 +30,7 @@ function governedPower(request,previous,speed,elapsed,same){
 }
 export class RobotEngine{
  constructor({now=()=>performance.now(),send=()=>{},live=true,store=null}={}){
-  Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.nearSeen=false;this.sonarVerified=false;this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.benchUntil=0;this.floorCheckUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.routes={};this.record=null;this.run=null;this.location='unknown';this.status='Connect the Huawei robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.cap=LIMIT;
+  Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.nearSeen=false;this.sonarVerified=false;this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.benchUntil=0;this.floorCheckUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.routes={};this.record=null;this.pausedRecord=null;this.run=null;this.location='unknown';this.status='Connect the Huawei robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.commissioned=false;this.stall=null;this.preview=true;this.autoLight=true;this.darkSince=null;this.brightSince=null;this.brakeUntil=0;this.announcement=null;this.announcementSeq=0;this.wasTransmittedMoving=false;this.cap=LIMIT;
  }
  // A timed-out owner must be visibly released, even while already disarmed.
  // Expire before validating ANY motion/claim/heartbeat, not just on the periodic tick.
@@ -49,19 +49,25 @@ export class RobotEngine{
  own(id){this.expireOwner();check(this.owner!==null&&this.owner===id,'Control expired. Click Take control.');}
  heartbeat(id){this.own(id);this.beat=this.now();}
  releaseOwner(id){this.own(id);this.stop('Control released — robot disarmed.',false);this.owner=null;this.beat=-Infinity;this.lastDriveSeq=-1;}
- newPhone(){this.stop('Phone connected — disarmed.',false);this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.lastSonarSample=null;this.phone=null;this.sonarVerified=false;this.nearSeen=false;}
- disconnect(){this.stop('Robot connection lost. Use physical cutoff if needed.',true);this.phone=null;this.lastRx=-Infinity;this.sonarVerified=false;this.nearSeen=false;this.pose=null;}
- changedSession(session){this.stop('New AR session. Teach the routes again.',false);this.session=session;this.grid=new Grid(this.grid.radius);this.mapVersion++;this.routes={};this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.lastDepth=-1;this.location='unknown';this.lastSonarSample=null;this.sonarVerified=false;this.nearSeen=false;const saved=this.store?.load(session,this.now());if(saved){this.routes=saved.routes;this.grid=saved.grid;this.status='Saved routes restored in the same AR session. Recheck hardware and start position.';}}
+ newPhone(){this.announcement=null;this.commissioned=false;this.stop('Phone connected — disarmed.',false);this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.lastSonarSample=null;this.phone=null;this.sonarVerified=false;this.nearSeen=false;}
+ disconnect(){this.commissioned=false;this.stop('Robot connection lost. Use physical cutoff if needed.',true);this.phone=null;this.lastRx=-Infinity;this.sonarVerified=false;this.nearSeen=false;this.pose=null;}
+ changedSession(session){this.stop('New AR session. Teach the routes again.',false);this.session=session;this.pausedRecord=null;this.commissioned=false;this.grid=new Grid(this.grid.radius);this.mapVersion++;this.routes={};this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.lastDepth=-1;this.location='unknown';this.lastSonarSample=null;this.sonarVerified=false;this.nearSeen=false;const saved=this.store?.load(session,this.now());if(saved){this.routes=saved.routes;this.grid=saved.grid;this.status='Saved routes restored in the same AR session. Recheck hardware and start position.';}}
  report(v){
   const t=this.now();if(!v||typeof v.session!=='string'||!/^[-a-f0-9]{32,36}$/i.test(v.session)||!Number.isSafeInteger(v.seq)||v.seq<=this.lastSeq)return;
   this.lastSeq=v.seq;this.lastRx=t;
   const sessionChanged=v.session!==this.session;if(sessionChanged)this.changedSession(v.session);
-  const old=sessionChanged?null:this.phone;const capabilities=Array.isArray(v.parts)?v.parts.filter(k=>['v','s','i','b','wf','wb','wm','lf','lb','ls'].includes(k)):[];this.phone={enabled:v.enabled===true,usb:v.usb===true,board:v.board==='RTR_520'?'RTR_520':null,parts:capabilities,sonar:finite(v.sonar,0,300)?v.sonar:null,voltage:finite(v.voltage,0,20)?v.voltage:null,low:finite(v.low,6,12.6)?v.low:9,rpm:Array.isArray(v.rpm)&&v.rpm.length===2&&v.rpm.every(x=>finite(x,-10000,10000))&&finite(v.rpmAge??0,0,1200)?v.rpm:null,bumper:v.bumper===true,tracking:v.tracking===true,depthSupported:v.depthSupported===true,phoneBattery:finite(v.phoneBattery,0,100)?v.phoneBattery:null};
+  const old=sessionChanged?null:this.phone;const capabilities=Array.isArray(v.parts)?v.parts.filter(k=>['v','s','i','b','wf','wb','wm','lf','lb','ls'].includes(k)):[];this.phone={enabled:v.enabled===true,usb:v.usb===true,board:v.board==='RTR_520'?'RTR_520':null,parts:capabilities,sonar:finite(v.sonar,0,300)?v.sonar:null,voltage:finite(v.voltage,0,20)?v.voltage:null,low:finite(v.low,6,12.6)?v.low:9,rpm:Array.isArray(v.rpm)&&v.rpm.length===2&&v.rpm.every(x=>finite(x,-10000,10000))&&finite(v.rpmAge??0,0,1200)?v.rpm:null,bumper:v.bumper===true,tracking:v.tracking===true,depthSupported:v.depthSupported===true,phoneBattery:finite(v.phoneBattery,0,100)?v.phoneBattery:null,previewControl:v.previewControl===true,previewEnabled:v.previewEnabled!==false,depthState:["waiting","unsupported","floor-not-recognized","waiting-fresh-depth","sparse-depth","ready","depth-error"].includes(v.depthState)?v.depthState:null,sceneLuma:finite(v.sceneLuma,0,255)?v.sceneLuma:null};
   const sameLink=old?.usb===true&&old.board==='RTR_520'&&this.phone.usb&&this.phone.board==='RTR_520';
+  if(old?.usb&&!sameLink){this.commissioned=false;this.sonarVerified=false;this.nearSeen=false;}
   const sonarSample=timedSensor(this.phone.sonar,v.sonarAge,old?.sonar,this.sonarAt,t,sameLink);
   const batterySample=timedSensor(this.phone.voltage,v.voltageAge,old?.voltage,this.batteryAt,t,sameLink);
   this.phone.sonar=sonarSample.value;this.sonarAt=sonarSample.at;
   this.phone.voltage=batterySample.value;this.batteryAt=batterySample.at;
+  if(this.autoLight&&this.phone.sceneLuma!==null){
+   if(this.phone.sceneLuma<40){this.darkSince??=t;this.brightSince=null;if(t-this.darkSince>=1200)this.light=.65;}
+   else if(this.phone.sceneLuma>75){this.brightSince??=t;this.darkSince=null;if(t-this.brightSince>=1200)this.light=.25;}
+   else{this.darkSince=null;this.brightSince=null;}
+  }else{this.darkSince=null;this.brightSince=null;}
   if(!this.armed&&this.phone.usb&&this.phone.board&&t-this.sonarAt<=SONAR_TTL&&finite(v.sonarAge,0,SONAR_TTL)&&v.sonarSample!==this.lastSonarSample){
    this.lastSonarSample=v.sonarSample;
    if(this.phone.sonar>=10&&this.phone.sonar<=30)this.nearSeen=true;
@@ -69,7 +75,7 @@ export class RobotEngine{
   }
   if(this.phone.tracking&&validPose(v.pose)&&finite(v.poseAge,0,POSE_TTL)){
    const nt=t-v.poseAge,p={x:v.pose.x,z:v.pose.z,yaw:v.pose.yaw};
-   if(this.pose&&nt>this.poseAt+30){const delta=dist(this.pose,p),dt=(nt-this.poseAt)/1000;if(delta>Math.max(.35,dt*1.2)){this.stop('Position jumped — routes invalidated. Teach again.',true);this.grid=new Grid(this.grid.radius);this.mapVersion++;this.routes={};this.location='unknown';this.store?.invalidate(this.session);}
+   if(this.pose&&nt>this.poseAt+30){const delta=dist(this.pose,p),dt=(nt-this.poseAt)/1000;if(delta>Math.max(.35,dt*1.2)){this.stop('Position jumped — routes invalidated. Teach again.',true);this.grid=new Grid(this.grid.radius);this.mapVersion++;this.routes={};this.pausedRecord=null;this.location='unknown';this.store?.invalidate(this.session);}
     this.poseSpeed=delta/dt;
    }
    this.pose=p;this.poseAt=nt;
@@ -81,8 +87,8 @@ export class RobotEngine{
   if(this.armed&&(!this.phone.usb||!this.phone.enabled||!this.phone.board))this.stop('Phone disabled or USB lost — stopped.',true);
   if(this.armed&&!this.bench&&!this.floorHealthy())this.stop(this.batteryProblem()||'Sonar or connection interlock — stopped.',true);
   if(this.armed&&this.pose&&this.poseSpeed>FLOOR_MAX_SPEED&&!this.bench)this.stop('Measured speed exceeded 0.65 m/s — stopped. Inspect before restarting.',true);
-  if(this.armed&&!this.bench&&['idle','recording'].includes(this.mode)&&motion(this.cmd)){
-   if(this.phone.sonar<CLEAR){this.stop('Obstacle close — stopped.',true);}
+  if(this.armed&&!this.bench&&['idle','recording','mission'].includes(this.mode)&&motion(this.cmd)){
+   if(this.phone.sonar<CLEAR){if(this.mode==='mission'){this.cmd={...ZERO};this.transmit(true);}else this.stop('Obstacle close — stopped.',true);}
    else{
     const power=Math.max(Math.abs(this.cmd.l),Math.abs(this.cmd.r));
     let limit=sonarPower(this.phone.sonar,this.poseSpeed);
@@ -127,6 +133,7 @@ export class RobotEngine{
   check(mode==='floor'||mode==='bench'||mode==='floor-check','Invalid drive mode.');
   if(mode==='bench')check(checks.lifted===true,'Securely raise all wheels before bench test.');
   else{
+   if(this.commissioned&&mode==='floor')checks={...checks,direction:true,stop:true,loss:true,sonar:true,clear:checks.clearArea===true};
    check(['direction','stop','loss','sonar','clearArea'].every(k=>checks[k]===true),'Complete the one-time physical checks first.');
    check(this.sonarVerified,'Sonar check: place an object 20–30 cm ahead, then remove it beyond 60 cm.');
    check(this.tracking&&this.floorHealthy(),'Live tracking, sonar and sufficient battery required.');
@@ -139,7 +146,7 @@ export class RobotEngine{
    // No hold-repeat, route recording, or autonomous state is allowed in this mode.
    this.armed=true;this.bench=false;this.mode='floor-check';this.cap=LIMIT;this.floorCheckUntil=this.now()+250;
    this.cmd={l:LIMIT,r:LIMIT};this.holdUntil=this.floorCheckUntil;this.status='Short supervised floor test — observe physical stopping.';this.transmit(true);
-  }else this.arm(id,mode,checks);
+  }else {this.arm(id,mode,checks);if(mode==='floor')this.commissioned=true;}
  }
  setGeometry(id,radius){this.own(id);check(!this.armed&&this.mode==='idle'&&!Object.keys(this.routes).length,'Set robot footprint before teaching.');check(finite(radius,.22,.65),'Enter the measured enclosing radius between 22 and 65 cm.');this.grid.radius=radius;}
  manual(id,l,r,seq){this.own(id);check(this.armed&&!this.locked&&this.hardware()&&['idle','recording'].includes(this.mode),this.phone?.bumper?'Bumper activated. Inspect before enabling.':this.locked?this.status:'Enable manual driving first.');check(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq,'Old control event.');this.lastDriveSeq=seq;check(finite(l,-this.cap,this.cap)&&finite(r,-this.cap,this.cap),'Invalid command.');
@@ -155,16 +162,29 @@ export class RobotEngine{
   }
   this.holdUntil=this.now()+300;this.transmit(true);
  }
- release(id,seq){this.own(id);if(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq){this.lastDriveSeq=seq;if(this.mode==='floor-check'){this.stop('Floor check cancelled — stopped.',false);}else if(['idle','recording'].includes(this.mode)){this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.transmit(true);}}}
- begin(id,slot){this.own(id);check(this.armed&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&this.tracking&&this.floorHealthy()&&slots.includes(slot),'Enable floor driving and wait for tracking.');const other=slot==='kitchen'?'home':'kitchen',existing=this.routes[other];if(existing)check(dist(existing.points.at(-1),this.pose)<.45&&Math.abs(wrap(existing.points.at(-1).yaw-this.pose.yaw))<Math.PI,'Start at the correct endpoint.');this.record={slot,points:[{...this.pose}],started:this.now()};this.grid.markTraversed(this.pose,this.now());this.mode='recording';this.status='Recording spatial waypoints. Drive manually.';}
- save(id){this.own(id);check(this.mode==='recording'&&this.record&&this.tracking,'No active tracked route.');this.cmd={...ZERO};this.transmit(true);let {slot,points}=this.record;points=[...points,{...this.pose}];check(validateRoute(points),'Move at least 60 cm with valid tracking before saving.');const routes={...this.routes,[slot]:{points,session:this.session}};this.store?.save(this.session,routes,this.grid);this.routes=routes;this.record=null;this.mode='idle';this.location=slot;this.status=slot==='kitchen'?'Kitchen route saved. Turn and teach Come Back.':'Return route saved.';this.tone++;}
- mission(id,slot){this.own(id);check(this.armed&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&this.floorHealthy()&&this.tracking&&this.depthFresh,'Floor driving, live depth, and tracking are required.');const route=this.routes[slot];check(route?.session===this.session&&validateRoute(route.points),'Teach this direction first.');check(dist(route.points[0],this.pose)<=.35&&Math.abs(wrap(route.points[0].yaw-this.pose.yaw))<=.55,'Place robot at the recorded starting point and heading.');
+ release(id,seq){this.own(id);if(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq){this.lastDriveSeq=seq;if(this.mode==='floor-check'){this.stop('Floor check cancelled — stopped.',false);}else if(['mission','blocked'].includes(this.mode)){this.stop('Delivery stopped by controller.',true);}else if(['idle','recording'].includes(this.mode)){this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.transmit(true);}}}
+ begin(id,slot){this.own(id);check(!this.pausedRecord,'Resume or discard the paused route first.');check(this.armed&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&this.tracking&&this.floorHealthy()&&slots.includes(slot),'Enable floor driving and wait for tracking.');const other=slot==='kitchen'?'home':'kitchen',existing=this.routes[other];if(existing)check(dist(existing.points.at(-1),this.pose)<.45&&Math.abs(wrap(existing.points.at(-1).yaw-this.pose.yaw))<Math.PI,'Start at the correct endpoint.');this.record={slot,points:[{...this.pose}],started:this.now(),session:this.session};this.grid.markTraversed(this.pose,this.now());this.mode='recording';this.status='Recording spatial waypoints. Drive manually.';}
+ resumeRecord(id){this.own(id);const draft=this.pausedRecord;check(this.armed&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&this.tracking&&this.floorHealthy()&&draft?.session===this.session,'Start driving at the paused route point first.');const last=draft.points.at(-1);check(dist(last,this.pose)<=.18&&Math.abs(wrap(last.yaw-this.pose.yaw))<=.35,'Return to the paused position and heading first.');this.record={...draft,started:this.now()};this.pausedRecord=null;this.mode='recording';this.status='Recording resumed. Drive manually.';}
+ discardRecord(id){this.own(id);check(this.mode==='idle'&&!motion(this.cmd),'Stop movement before discarding the draft.');this.pausedRecord=null;this.status='Paused route discarded.';}
+ save(id){this.own(id);check(this.mode==='recording'&&this.record&&this.tracking,'No active tracked route.');this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.transmit(true);let {slot,points}=this.record;points=[...points,{...this.pose}];check(validateRoute(points),'Move at least 60 cm with valid tracking before saving.');const routes={...this.routes,[slot]:{points,session:this.session}};this.store?.save(this.session,routes,this.grid);this.routes=routes;this.record=null;this.mode='idle';this.location=slot;this.status=slot==='kitchen'?'Kitchen route saved. Turn and teach Come Back.':'Return route saved.';this.tone++;}
+ dispatchMission(id,slot,checks){
+  this.own(id);
+  check(!this.locked,'Inspect the robot and explicitly Start driving after a safety stop.');
+  check(checks?.physical===true&&checks?.clearArea===true,'Confirm the adult operator and clear floor.');
+  check(this.floorHealthy()&&this.tracking&&this.depthFresh,'Live sonar, tracking and depth are required.');
+  check(!this.pausedRecord,'Resume or discard paused recording first.');
+  const route=this.routes[slot];check(route?.session===this.session&&validateRoute(route.points),'Teach this direction first.');
+  check(dist(route.points[0],this.pose)<=.35&&Math.abs(wrap(route.points[0].yaw-this.pose.yaw))<=.55,'Place robot at the recorded start and heading.');
+  if(!this.armed){check(this.commissioned,'Confirm first-time hardware setup first.');this.startDrive(id,checks,'floor');}
+  try{this.mission(id,slot);}catch(e){if(this.armed&&this.mode==='idle')this.stop('Delivery did not start — stopped.',false);throw e;}
+ }
+ mission(id,slot){this.own(id);check(!this.pausedRecord,'Resume or discard paused recording first.');check(this.armed&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&this.floorHealthy()&&this.tracking&&this.depthFresh,'Floor driving, live depth, and tracking are required.');const route=this.routes[slot];check(route?.session===this.session&&validateRoute(route.points),'Teach this direction first.');check(dist(route.points[0],this.pose)<=.35&&Math.abs(wrap(route.points[0].yaw-this.pose.yaw))<=.55,'Place robot at the recorded starting point and heading.');
   this.run={slot,points:route.points,index:1,started:this.now(),planAt:-Infinity,stallAt:this.now(),stallPose:{...this.pose},blockedAt:null};this.mode='mission';this.location='unknown';this.status='Navigating to '+(slot==='kitchen'?'kitchen':'living room')+'.';this.tone++;this.transmit(true);
  }
- stop(msg='Emergency stop. Inspect robot.',latch=true){this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.armed=false;this.bench=false;this.floorCheckUntil=0;this.record=null;this.run=null;this.planned=[];this.mode='idle';this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);}
+ stop(msg='Emergency stop. Inspect robot.',latch=true){this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.armed=false;this.bench=false;this.floorCheckUntil=0;if(this.record&&this.record.session===this.session&&this.record.points.length>0)this.pausedRecord=this.record;this.record=null;this.run=null;this.planned=[];this.mode='idle';this.stall=null;this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);}
  reset(id){this.own(id);check(this.mode==='idle'&&!this.armed&&!this.phone?.bumper,'Inspect robot and clear at phone first.');this.locked=false;this.status='Stop cleared. Enable control when ready.';}
- aux(id,v){this.own(id);if(v.light!==undefined){check(finite(v.light,0,1),'Invalid light level.');this.light=v.light;}if(typeof v.sound==='boolean')this.sound=v.sound;if(v.tone===true)this.tone++;this.transmit(true);}
- transmit(force=false){const now=this.now();if(!force&&now-this.lastTx<100)return;this.lastTx=now;let c=this.armed?this.cmd:ZERO;this.send({type:'command',seq:++this.txSeq,l:c.l,r:c.r,mode:this.armed?(this.bench?'bench':this.mode==='mission'||this.mode==='blocked'?'auto':'floor'):'disarmed',indicator:c.l>c.r+.1?1:c.r>c.l+.1?-1:0,front:this.light,back:motion(c)?Math.max(.25,this.light*.4):.15,status:this.locked?'stop':this.mode==='recording'?'record':this.mode==='mission'?'mission':this.mode==='blocked'?'blocked':this.armed?'ready':'idle',tone:this.sound?this.tone:0});}
+ aux(id,v){this.own(id);if(v.light!==undefined){check(finite(v.light,0,1),'Invalid light level.');this.light=v.light;this.autoLight=false;}if(typeof v.autoLight==="boolean"){this.autoLight=v.autoLight;this.darkSince=null;this.brightSince=null;}if(typeof v.sound==='boolean')this.sound=v.sound;if(typeof v.preview==='boolean')this.preview=v.preview;if(v.tone===true)this.tone++;this.transmit(true);}
+ transmit(force=false){const now=this.now();if(!force&&now-this.lastTx<100)return;this.lastTx=now;let c=this.armed?this.cmd:ZERO;const moving=motion(c);if(this.wasTransmittedMoving&&!moving)this.brakeUntil=now+1000;this.wasTransmittedMoving=moving;this.send({type:'command',seq:++this.txSeq,l:c.l,r:c.r,mode:this.armed?(this.bench?'bench':this.mode==='mission'||this.mode==='blocked'?'auto':'floor'):'disarmed',indicator:c.l>c.r+.1?1:c.r>c.l+.1?-1:0,front:this.light,back:now<this.brakeUntil?.8:moving?Math.max(.25,this.light*.4):.15,preview:this.preview,announcement:this.sound&&this.announcement&&now<this.announcement.until?this.announcement.slot:null,announcementSeq:this.announcementSeq,status:this.locked?'stop':this.mode==='recording'?'record':this.mode==='mission'?'mission':this.mode==='blocked'?'blocked':this.armed?'ready':'idle',tone:this.sound?this.tone:0});}
  tick(){
   const t=this.now(),dt=t-this.lastTick;this.lastTick=t;this.expireOwner();
   if(this.armed&&(!this.hardware()||!this.owner||t-this.beat>LEASE||dt>400))this.stop('Safety timeout — stopped.',true);
@@ -176,11 +196,18 @@ export class RobotEngine{
    this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;if(this.phone.sonar<CLEAR){this.stop('Obstacle close — stopped.',true);return;}
   }
   if(this.armed&&this.bench&&t>this.holdUntil)this.cmd={...ZERO};
+  // Hardware encoder + AR motion cross-check: a held, substantial command with
+  // two stationary encoders AND no corresponding body progress is not normal.
+  if(this.armed&&!this.bench&&['idle','recording','mission'].includes(this.mode)&&this.pose&&this.phone?.rpm&&Math.max(Math.abs(this.cmd.l),Math.abs(this.cmd.r))>=.55){
+   const still=this.phone.rpm.every(r=>Math.abs(r)<3);
+   if(!still||!this.stall||dist(this.pose,this.stall.pose)>.055||Math.abs(wrap(this.pose.yaw-this.stall.pose.yaw))>.12)this.stall={pose:{...this.pose},at:t};
+   else if(t-this.stall.at>=1600){this.stop('Wheels not moving — check floor contact, obstruction or power.',true);return;}
+  }else this.stall=null;
   if(this.mode==='recording'&&t-this.record.started>180000)this.stop('Recording time limit reached.',true);
   if(this.run&&this.armed){
    const r=this.run,p=this.pose,goal=r.points.at(-1);if(!this.depthFresh){this.stop('New depth measurements unavailable — stopped.',true);return;}
    if(t-r.started>180000){this.stop('Mission timeout — stopped.',true);return;}
-   if(dist(p,goal)<.24&&r.index>=r.points.length-2){this.location=r.slot;this.stop('Destination reached within tracked tolerance. Verify actual arrival.',false);return;}
+   if(dist(p,goal)<.24&&r.index>=r.points.length-2){this.location=r.slot;this.announcement={slot:r.slot,until:t+1500};this.announcementSeq++;this.stop('Destination reached within tracked tolerance. Verify actual arrival.',false);return;}
    // Stay still when sonar is close. Never turn or reverse blindly.
    if(this.phone.sonar<CLEAR){this.cmd={...ZERO};this.mode='blocked';r.blockedAt??=t;this.status='Obstacle close. Waiting for a clear, mapped alternative.';this.planned=[];if(t-r.blockedAt>12000)this.stop('Obstacle still too close — stopped.',true);this.transmit(true);return;}
    while(r.index<r.points.length-1&&dist(p,r.points[r.index])<.20)r.index++;
@@ -198,7 +225,13 @@ export class RobotEngine{
    else{
     const moved=dist(p,r.stallPose)>.12||Math.abs(wrap(p.yaw-r.stallPose.yaw))>.22;if(moved||this.mode==='blocked'){r.stallAt=t;r.stallPose={...p};}
     if(t-r.stallAt>3000){this.stop('No measured progress — stopped.',true);return;}
-    this.mode='mission';r.blockedAt=null;this.cmd=steering(p,target);
+    this.mode='mission';r.blockedAt=null;
+    // Autonomous delivery follows the same acceleration and approach envelope as manual driving.
+    const desired=steering(p,target),want=Math.max(Math.abs(desired.l),Math.abs(desired.r)),prev=Math.max(Math.abs(this.cmd.l),Math.abs(this.cmd.r));
+    const same=motion(this.cmd)&&Math.sign(desired.l)===Math.sign(this.cmd.l)&&Math.sign(desired.r)===Math.sign(this.cmd.r);
+    const power=want?Math.min(sonarPower(this.phone.sonar,this.poseSpeed),governedPower(want,prev,this.poseSpeed,t-this.manualAdjustAt,same),dist(p,goal)<.55?.48:LIMIT):0;
+    if(!same||power!==prev)this.manualAdjustAt=t;
+    this.cmd=want?{l:desired.l*power/want,r:desired.r*power/want}:{...ZERO};
     if(r.rejoin>r.index&&dist(p,r.points[r.rejoin])<.22)r.index=r.rejoin;
     this.status=r.rejoin>r.index?'Navigating around obstacle; rejoining route.':'Following recorded spatial route.';
    }
@@ -208,6 +241,6 @@ export class RobotEngine{
  state(includeMap=false){
   this.expireOwner();
   const routes=Object.fromEntries(slots.map(k=>[k,this.routes[k]?{points:this.routes[k].points,meters:this.routes[k].points.slice(1).reduce((n,p,i)=>n+dist(p,this.routes[k].points[i]),0)}:null]));
-  return {live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<BATTERY_TTL?this.phone.voltage:null,batteryAge:this.connected&&Number.isFinite(this.batteryAt)?Math.round(this.now()-this.batteryAt):null,batteryCutoff:this.connected?this.phone.low+.15:null,batteryReady:this.connected&&!this.batteryProblem(),benchRemaining:this.bench?Math.max(0,Math.ceil((this.benchUntil-this.now())/1000)):0,sonarVerified:this.sonarVerified,nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,pose:this.tracking?this.pose:null,poseSpeed:this.poseSpeed,cmd:this.cmd,routes,record:this.record?{slot:this.record.slot,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,sound:this.sound,...(includeMap?{map:this.grid.display()}: {})};
+  return {live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<BATTERY_TTL?this.phone.voltage:null,batteryAge:this.connected&&Number.isFinite(this.batteryAt)?Math.round(this.now()-this.batteryAt):null,batteryCutoff:this.connected?this.phone.low+.15:null,batteryReady:this.connected&&!this.batteryProblem(),benchRemaining:this.bench?Math.max(0,Math.ceil((this.benchUntil-this.now())/1000)):0,sonarVerified:this.sonarVerified,nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,pose:this.tracking?this.pose:null,poseSpeed:this.poseSpeed,cmd:this.cmd,routes,commissioned:this.commissioned,preview:this.preview,pausedRecord:this.pausedRecord?{slot:this.pausedRecord.slot,points:this.pausedRecord.points}:null,record:this.record?{slot:this.record.slot,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,autoLight:this.autoLight,sound:this.sound,...(includeMap?{map:this.grid.display()}: {})};
  }
 }

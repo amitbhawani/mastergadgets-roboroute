@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Only this single executor writes to USB. Phone does not trust the Mac to stop on network loss. */
 final class RobotLink {
- interface UI {void status(String s);int battery();}
+ interface UI {void status(String s);int battery();void announce(String slot);}
  final ScheduledExecutorService io=Executors.newSingleThreadScheduledExecutor();
  final UI ui;
  final OkHttpClient client=new OkHttpClient.Builder().pingInterval(1,TimeUnit.SECONDS).build();
@@ -30,8 +30,10 @@ final class RobotLink {
  private volatile String session=UUID.randomUUID().toString();
  private volatile PoseSample pose;
  private volatile DepthSample depth;
- private volatile boolean depthSupported=false;
+ private volatile boolean depthSupported=false,previewRequested=true;
+ private volatile String depthState="waiting"; private volatile int sceneLuma=-1; private volatile long sceneAt=0;
  private volatile Command command=Command.ZERO;
+ private long lastAnnouncement=-1;
  private long telemetrySeq=0,lastDepthSent=-1,lastHeartbeat=0,lastProbe=0,lastUi=0,lastTone=-1;
  private int lastIndicator=99,lastFront=-1,lastBack=-1;private String lastStatus="";
  private final Object writeLock=new Object();
@@ -59,6 +61,9 @@ final class RobotLink {
  void setPose(PoseSample p){pose=p;}
  void setDepth(DepthSample d){depth=d;}
  void setDepthSupported(boolean b){depthSupported=b;}
+ void depthState(String state){depthState=state;}
+ boolean previewRequested(){return previewRequested;}
+ void sceneLuma(int value,long at){sceneLuma=value;sceneAt=at;}
  void trackingLost(){pose=null;depth=null;if(command.moving()&&!command.mode.equals("bench"))stop("Tracking lost.");}
  public void serial(UsbSerialPort p){
   stop("USB changed; control disabled.");synchronized(writeLock){port=p;}board="";parts=Collections.emptySet();sonarAt=voltageAt=0;sonar=voltage=Double.NaN;rpmL=rpmR=Double.NaN;rpmAt=0;bumper=false;lastProbe=0;
@@ -86,7 +91,7 @@ final class RobotLink {
  boolean connect(String url){
   // No arbitrary transport: only the locally printed private IPv4 pairing URL.
   if(!url.matches("ws://(10\\.[0-9.]+|192\\.168\\.[0-9.]+|172\\.(1[6-9]|2[0-9]|3[01])\\.[0-9.]+):[0-9]{1,5}/robot/[a-f0-9]{48}")){ui.status("Enter the exact Huawei pairing URL from Mac Terminal.");return false;}
-  stop("Connecting to Mac.");WebSocket previous=ws;ws=null;socketReady=false;if(previous!=null)previous.cancel();lastSeq=-1;rx=0;
+  stop("Connecting to Mac.");WebSocket previous=ws;ws=null;socketReady=false;if(previous!=null)previous.cancel();lastSeq=-1;lastAnnouncement=-1;rx=0;
   try{
    Request request=new Request.Builder().url(url).build();connectedUrl=url;
    ws=client.newWebSocket(request,new WebSocketListener(){
@@ -108,7 +113,10 @@ final class RobotLink {
    if(mode.equals("disarmed")&&(l!=0||r!=0))throw new JSONException("Disarmed motion");
    int i=j.getInt("indicator");if(i<-1||i>1)throw new JSONException("Indicator");
    String status=j.getString("status");if(!Arrays.asList("idle","stop","ready","record","mission","blocked").contains(status))throw new JSONException("Status");
+   previewRequested=j.optBoolean("preview",true);
    command=new Command(l,r,mode,i,bounded(j,"front",0,1),bounded(j,"back",0,1),status,j.getLong("tone"));lastSeq=n;rx=now();
+   String announcement=j.optString("announcement","");long announcementSeq=j.optLong("announcementSeq",-1);
+   if(active&&mode.equals("disarmed")&&l==0&&r==0&&announcementSeq>lastAnnouncement&&("home".equals(announcement)||"kitchen".equals(announcement))){lastAnnouncement=announcementSeq;ui.announce(announcement);}
   }catch(Exception e){stop("Invalid controller frame.");}
  }
  boolean connectedTo(String url){return socketReady&&connectedUrl.equals(url);}
@@ -164,13 +172,13 @@ final class RobotLink {
    long sampleSonarAt=sonarAt,sampleVoltageAt=voltageAt,sampleRpmAt=rpmAt;double sampleSonar=sonar,sampleVoltage=voltage;long sampleNow=now();JSONObject j=new JSONObject();j.put("type","telemetry").put("session",session).put("seq",++telemetrySeq).put("usb",port!=null).put("enabled",enabled).put("board",board).put("parts",new JSONArray(parts)).put("bumper",bumper).put("sonarAge",sampleNow-sampleSonarAt).put("sonarSample",sonarSeq).put("voltageAge",sampleNow-sampleVoltageAt).put("low",low);
    if(Double.isFinite(sampleSonar))j.put("sonar",sampleSonar);if(Double.isFinite(sampleVoltage))j.put("voltage",sampleVoltage);
    if(Double.isFinite(rpmL)&&Double.isFinite(rpmR))j.put("rpm",new JSONArray().put(rpmL).put(rpmR)).put("rpmAge",sampleNow-sampleRpmAt);
-   PoseSample p=pose;j.put("tracking",p!=null&&t-p.time<700).put("depthSupported",depthSupported);
+   PoseSample p=pose;j.put("tracking",p!=null&&t-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
    if(p!=null)j.put("pose",new JSONObject().put("x",p.x).put("z",p.z).put("yaw",p.yaw)).put("poseAge",Math.max(0,t-p.time));
    DepthSample d=depth;if(d!=null&&d.id!=lastDepthSent&&t-d.time<1600){j.put("depthId",d.id).put("depthAge",Math.max(0,t-d.time)).put("points",d.points);lastDepthSent=d.id;}
    int b=ui.battery();if(b>=0&&b<=100)j.put("phoneBattery",b);
    if(!socket.send(j.toString()))lost();
   }catch(Exception ignored){}
  }
- void jpeg(byte[] b){WebSocket socket=ws;if(socketReady&&socket!=null&&socket.queueSize()<100000&&b.length<250000)socket.send(okio.ByteString.of(b));}
+ void jpeg(byte[] b){WebSocket socket=ws;if(previewRequested&&socketReady&&socket!=null&&socket.queueSize()<100000&&b.length<250000)socket.send(okio.ByteString.of(b));}
  void close(){stop("Closing");active=false;WebSocket socket=ws;if(socket!=null)socket.cancel();socketReady=false;io.shutdown();client.dispatcher().executorService().shutdown();if(speaker!=null)speaker.release();}
 }

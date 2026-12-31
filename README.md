@@ -4,7 +4,7 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current release: v2.0.0-rc.6 — experimental Mac update, not a production-ready product.** Thirty-nine automated tests passed. RC6 adds keyboard arrows and speed-aware manual driving. RC2 and RC5 Android APKs remain compatible; RC5 build and signature checks passed, but physical continuous driving and route replay remain unverified. Do not operate without physical supervision and a cutoff operator.
+**Current release: v2.0.0-rc.7 — experimental integrated Mac + Android update.** 46 automated software tests passed locally. Physical driving, depth acquisition and autonomous delivery remain subject to supervised hardware acceptance. RC2 and RC5 Android remain compatible with RC7 Mac; the new Android build adds phone-side preview control, camera-brightness headlights and spoken arrival. No child or unsupervised operation.
 
 ## What it implements
 

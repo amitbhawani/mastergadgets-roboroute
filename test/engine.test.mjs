@@ -113,3 +113,40 @@ test('progressive front sonar limit slows held input before the hard stop; no re
  f.set({sonar:44});assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
  f.set({sonar:150});assert.throws(()=>e.manual(id,.65,.65,4));assert.equal(e.cmd.l,0);
 });
+test('stop preserves route draft and rearm requires explicit resume from same tracked position',()=>{
+ const f=fixture(),e=f.e,verified={...all,clearArea:true};e.startDrive(id,verified);e.begin(id,'kitchen');f.step(100);f.set({pose:{x:.12,z:0,yaw:0}});f.step(100);
+ e.stop();assert.equal(e.armed,false);assert.equal(e.mode,'idle');assert.ok(e.pausedRecord.points.length>=2);
+ assert.throws(()=>e.resumeRecord(id));e.startDrive(id,{physical:true,clearArea:true});assert.equal(e.armed,true);assert.equal(e.record,null);e.resumeRecord(id);assert.equal(e.mode,'recording');assert.equal(e.pausedRecord,null);
+ e.stop();f.set({session:'a'.repeat(32)});assert.equal(e.pausedRecord,null);assert.equal(e.commissioned,false);
+});
+test('paused draft cannot resume at a different pose or silently start a second recording',()=>{
+ const f=fixture(),e=f.e;e.startDrive(id,{...all,clearArea:true});e.begin(id,'kitchen');e.stop();f.step(100);f.set({pose:{x:.25,z:0,yaw:0}});f.step(200);e.startDrive(id,{physical:true,clearArea:true});
+ assert.throws(()=>e.resumeRecord(id),/paused position/);assert.throws(()=>e.begin(id,'kitchen'),/Resume or discard/);e.discardRecord(id);assert.equal(e.pausedRecord,null);
+});
+test('commissioning remembers confirmed checks only for current hardware link and requires explicit adult/area confirmation',()=>{
+ const f=fixture(),e=f.e;e.startDrive(id,{...all,clearArea:true});e.stop();
+ assert.throws(()=>e.startDrive(id,{physical:false,clearArea:true}));
+ assert.throws(()=>e.startDrive(id,{physical:true,clearArea:false}));
+ e.startDrive(id,{physical:true,clearArea:true});assert.equal(e.armed,true);f.set({usb:false});assert.equal(e.commissioned,false);assert.equal(e.armed,false);
+});
+test('sustained strong command with zero wheel RPM and no tracked progress is stopped',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);for(let i=1;i<=25&&e.armed;i++){e.manual(id,.65,.65,i);f.step(100);}
+ assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.match(e.status,/Wheels not moving/);
+});
+test('phone preview toggle leaves motion and tracking interlocks intact; rear lights brighten on release',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);e.aux(id,{preview:false});assert.equal(f.sent.at(-1).preview,false);
+ e.manual(id,.65,.65,1);e.release(id,2);assert.equal(f.sent.at(-1).back,.8);assert.equal(f.sent.at(-1).l,0);
+ f.step(1150);assert.notEqual(f.sent.at(-1).back,.8);
+});
+test('mission begins at regulated output, center stop stops autonomous delivery',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);e.routes.kitchen={session,points:[{x:0,z:0,yaw:0},{x:.35,z:0,yaw:0},{x:.7,z:0,yaw:0}]};
+ for(let i=-7;i<=15;i++)for(let j=-7;j<=7;j++)e.grid.add((i+.5)*.15,(j+.5)*.15,'floor',0);
+ e.mission(id,'kitchen');f.step(50);assert.equal(e.mode,'mission');assert.ok(Math.max(Math.abs(e.cmd.l),Math.abs(e.cmd.r))<=.4);e.release(id,1);assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
+});
+test('one-tap delivery is allowed only after commissioning, at route start, clear operator/floor and fresh depth',()=>{
+ const f=fixture(),e=f.e;e.startDrive(id,{...all,clearArea:true});e.stop('Normal completion',false);
+ e.routes.kitchen={session,points:[{x:0,z:0,yaw:0},{x:.35,z:0,yaw:0},{x:.7,z:0,yaw:0}]};
+ const checks={physical:true,clearArea:true};assert.throws(()=>e.dispatchMission(id,'kitchen',{physical:false,clearArea:true}));assert.equal(e.armed,false);
+ f.set({depth:false});assert.throws(()=>e.dispatchMission(id,'kitchen',checks));assert.equal(e.armed,false);
+ f.set({depth:true});f.step(100);e.dispatchMission(id,'kitchen',checks);assert.equal(e.mode,'mission');assert.equal(e.armed,true);e.stop();assert.throws(()=>e.dispatchMission(id,'kitchen',checks),/safety stop/);
+});

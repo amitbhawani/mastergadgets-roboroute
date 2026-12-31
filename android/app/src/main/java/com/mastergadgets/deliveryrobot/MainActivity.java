@@ -21,6 +21,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
  private RobotLink robot;private SpatialCamera camera;private GLSurfaceView gl;private EditText url,height;private TextView status;private ImageView preview;
  private UsbManager usbManager;private UsbDeviceConnection connection;private volatile UsbSerialPort port;private SerialInputOutputManager reader;private UsbDevice device;
  private final Handler prepareHandler=new Handler(Looper.getMainLooper());private long prepareDeadline=0,prepareBumpers=0;
+ private android.speech.tts.TextToSpeech tts;private volatile boolean ttsReady=false;
  private Session session;private boolean installRequested=false,resumed=false,usbRequested=false;
  private final BroadcastReceiver usbEvents=new BroadcastReceiver(){
   @Override public void onReceive(Context c,Intent i){String action=i.getAction();
@@ -33,9 +34,10 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   usbManager=(UsbManager)getSystemService(Context.USB_SERVICE);
   robot=new RobotLink(this);
+  tts=new android.speech.tts.TextToSpeech(this,result->{ttsReady=result==android.speech.tts.TextToSpeech.SUCCESS;});
   LinearLayout root=new LinearLayout(this);root.setPadding(16,12,16,12);root.setOrientation(LinearLayout.HORIZONTAL);root.setBackgroundColor(Color.rgb(16,25,35));
   ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1.3f));LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(0,0,14,0);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));
-  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC5");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
+  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC7");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
   Button connect=new Button(this);connect.setText("Connect / prepare robot");connect.setOnClickListener(v->prepareRobot());controls.addView(connect);
   Button stop=new Button(this);stop.setText("STOP");stop.setBackgroundColor(Color.rgb(161,34,54));stop.setTextColor(Color.WHITE);stop.setOnClickListener(v->{cancelPrepare();robot.stop("Phone emergency stop.");});controls.addView(stop);
   Button settingsButton=new Button(this);settingsButton.setText("Connection and camera settings");controls.addView(settingsButton);
@@ -55,8 +57,8 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   if(Build.VERSION.SDK_INT>=33)registerReceiver(usbEvents,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(usbEvents,filter);
  }
  @Override protected void onResume(){super.onResume();resumed=true;robot.setActive(true);openUsb();startAr();}
- @Override protected void onPause(){resumed=false;cancelPrepare();robot.setActive(false);stopAr();closeUsb();super.onPause();}
- @Override protected void onDestroy(){try{unregisterReceiver(usbEvents);}catch(Exception ignored){}closeUsb();robot.close();super.onDestroy();}
+ @Override protected void onPause(){resumed=false;cancelPrepare();if(tts!=null)tts.stop();robot.setActive(false);stopAr();closeUsb();super.onPause();}
+ @Override protected void onDestroy(){try{unregisterReceiver(usbEvents);}catch(Exception ignored){}closeUsb();robot.close();if(tts!=null){tts.stop();tts.shutdown();}super.onDestroy();}
  private void cancelPrepare(){prepareDeadline=0;prepareHandler.removeCallbacksAndMessages(null);}
  private void prepareRobot(){
   cancelPrepare();if(!resumed)return;
@@ -112,6 +114,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
  }
  private void stopAr(){robot.trackingLost();robot.stop("Tracking paused; control disabled.");gl.onPause();camera.configure(null,.25);if(session!=null){try{session.pause();session.close();}catch(Exception ignored){}session=null;}}
  @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results){super.onRequestPermissionsResult(requestCode,permissions,results);if(requestCode==7&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startAr();}
- @Override public void status(String text){runOnUiThread(()->{if(status!=null)status.setText(text);});}
+ @Override public void status(String text){runOnUiThread(()->{if(status!=null)status.setText(text);if(preview!=null)preview.setVisibility(robot.previewRequested()?View.VISIBLE:View.INVISIBLE);});}
+ @Override public void announce(String slot){runOnUiThread(()->{if(resumed&&ttsReady&&tts!=null)tts.speak("kitchen".equals(slot)?"Kitchen waypoint reached. Please check delivery.":"Living room waypoint reached. Please check delivery.",android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"delivery");});}
  @Override public int battery(){BatteryManager b=(BatteryManager)getSystemService(BATTERY_SERVICE);return b!=null?b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY):-1;}
 }

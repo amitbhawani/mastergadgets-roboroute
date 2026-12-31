@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-rc.7 — integrated hardware and route experience
+
+- One-tap delivery when an adult has commissioned the current connection, route start is matched, and live tracking/depth/sonar are healthy. Safety stop still requires deliberate restart.
+- Manual and automatic approach regulation, encoder + visual stall checks, brake light signaling, center stop on delivery, paused route recovery in the same coordinate frame.
+- RC7 Android captures fresh depth whenever available, gives specific status, pauses JPEG encoding on request while preserving AR tracking and samples scene brightness for automatic headlights. Arrival can be spoken by phone TTS if available.
+- 46 automated tests passed locally; physical acceptance remains pending.
+
 ## 2.0.0-rc.6 — 2026-12-31 (Mac-only)
 
 - Live RC5 stop identified: measured speed exceeded supervised limit; bumper also latched.
