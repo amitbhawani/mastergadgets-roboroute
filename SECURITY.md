@@ -1,6 +1,6 @@
 # Security and safety
 
-RoboRoute is an experimental supervised robotics prototype. Do not connect the dashboard or robot bridge to the public internet. It uses HTTP and WebSocket on a trusted private LAN; pairing tokens and browser access codes are not suitable protection on an untrusted network. Do not forward ports.
+RoboRoute is an experimental supervised robotics prototype. Do not connect the dashboard or robot bridge to the public internet. It uses HTTP and WebSocket on a trusted private LAN; pairing tokens and three-digit browser access codes are not suitable protection on an untrusted network. The browser code locks out repeated guesses until server restart; keep the separate long phone pairing URL private. Do not forward ports.
 
 If you discover a vulnerability, use GitHub's private vulnerability-reporting feature if enabled, or contact the project maintainer through [Master Gadgets](https://mastergadgets.com) without publishing exploitable details or credentials. Include the affected commit, reproducible steps and mitigation.
 

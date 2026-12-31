@@ -8,6 +8,7 @@ import {WebSocketServer,WebSocket} from 'ws';
 import {RobotEngine} from './engine.mjs';
 import {Simulator} from './simulator.mjs';
 import {RouteStore} from './route-store.mjs';
+import {lanAddresses,pairingLines} from './network.mjs';
 const root=path.dirname(fileURLToPath(import.meta.url)),args=process.argv.slice(2),sim=args.includes('--simulate'),port=Number(process.env.MG_PORT||8081),data=process.env.MG_DATA_DIR||path.join(root,'data');
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid port');
 fs.mkdirSync(data,{recursive:true,mode:0o700});
@@ -15,7 +16,7 @@ const keyFile=path.join(data,'phone-key.txt');
 const key=fs.existsSync(keyFile)?fs.readFileSync(keyFile,'utf8').trim():crypto.randomBytes(24).toString('hex');
 if(!/^[0-9a-f]{48}$/.test(key))throw Error('Invalid private pairing key');
 if(!fs.existsSync(keyFile))fs.writeFileSync(keyFile,key+'\n',{mode:0o600,flag:'wx'});
-const pin=process.env.MG_PIN||crypto.randomBytes(4).toString('hex'),cookie=crypto.randomBytes(32).toString('hex');
+const pin=process.env.MG_PIN||String(crypto.randomInt(100,1000)),cookie=crypto.randomBytes(32).toString('hex');
 let bot=null,simulator=null,frame=null,frameAt=0,frameSeq=0;
 const engine=new RobotEngine({live:!sim,store:sim?null:new RouteStore(path.join(data,'live-routes.json')),send:c=>{
  if(sim)simulator?.command(c);
@@ -27,6 +28,7 @@ const auth=req=>String(req.headers.cookie||'').split(/;\s*/).includes('mg_sessio
 const send=(res,status,v,extra={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra});res.end(JSON.stringify(v));};
 const read=async req=>{if(!String(req.headers['content-type']).startsWith('application/json'))throw Error('JSON required.');let s='';for await(const b of req){s+=b;if(s.length>20000)throw Error('Request too large.');}return JSON.parse(s||'{}');};
 const attempts=new Map();
+let failedLogins=0;
 function dispatch(a,id,v){
  switch(a){
  case 'claim':return engine.claim(id);case 'heartbeat':return engine.heartbeat(id);case 'release-owner':return engine.releaseOwner(id);
@@ -47,9 +49,8 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method==='POST'&&req.headers.origin&&req.headers.origin!=='http://'+req.headers.host){send(res,403,{error:'Cross-origin request blocked'});return;}
   if(req.method==='POST'&&u.pathname==='/api/login'){
-   let a=attempts.get(req.socket.remoteAddress)||{n:0,t:Date.now()};if(Date.now()-a.t>60000)a={n:0,t:Date.now()};a.n++;attempts.set(req.socket.remoteAddress,a);
-   if(a.n>8){send(res,429,{error:'Try again in one minute.'});return;}
-   const v=await read(req);if(v.pin!==pin){send(res,401,{error:'Incorrect access code.'});return;}
+   if(failedLogins>=5||((attempts.get(req.socket.remoteAddress)||0)>=3)){send(res,429,{error:'Too many incorrect codes. Stop robot and restart the Mac app to unlock login.'});return;}
+   const v=await read(req);if(failedLogins>=5||((attempts.get(req.socket.remoteAddress)||0)>=3)){send(res,429,{error:'Login locked. Restart the Mac app after stopping the robot.'});return;}if(v.pin!==pin){failedLogins++;attempts.set(req.socket.remoteAddress,(attempts.get(req.socket.remoteAddress)||0)+1);send(res,401,{error:'Incorrect access code.'});return;}
    attempts.delete(req.socket.remoteAddress);send(res,200,{ok:true},{'Set-Cookie':'mg_session='+cookie+'; HttpOnly; SameSite=Strict; Path=/'});return;
   }
   if(!auth(req)){send(res,401,{error:'Enter access code'});return;}
@@ -76,11 +77,11 @@ wss.on('connection',ws=>{
 });
 const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMG Delivery Robot V2.0 — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute V2.0 RC2 — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
- let interfacesList=[];try{interfacesList=Object.values(os.networkInterfaces());}catch{}
- for(const interfaces of interfacesList)for(const i of interfaces||[])if(i.family==='IPv4'&&!i.internal&&privateIP(i.address)){console.log('iPad: http://'+i.address+':'+port);if(!sim)console.log('Huawei pairing: ws://'+i.address+':'+port+'/robot/'+key);}
- if(!interfacesList.length&&!sim)console.log('Huawei pairing: ws://MAC_WIFI_IP:'+port+'/robot/'+key);
+ let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
+ const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);
+ for(const line of pairingLines(addresses,port,key,sim))console.log(line);
  console.log('Keep this private. No port forwarding. Physical stop operator required.');
 });
 let shutting=false;function shutdown(){if(shutting)return;shutting=true;clearInterval(timer);engine.stop('Server stopped.',true);simulator?.close();setTimeout(()=>{bot?.terminate();server.close();process.exit(0);},250).unref();}

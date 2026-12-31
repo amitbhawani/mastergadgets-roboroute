@@ -1,18 +1,18 @@
-# RoboRoute V2.0 RC1 — setup and physical acceptance
+# RoboRoute V2.0 RC2 — setup and physical acceptance
 **Development release, not a certified safety system.** Mac-hosted controller for OpenBot RTR-520, a dedicated Huawei P30 Android bridge, and optional iPad browser. No gamepad, stock OpenBot discovery, Google login or internet signaling service needed. Physical operation has not been tested with this build. The Android component must be built and installed before live use.
 
 ## 1. Try the dashboard, with no robot
 Clone the repository or extract the source ZIP. From the project directory, run `npm ci` (Node.js 20+ required). Double-click `Start-Simulator.command`. Open http://localhost:8081 and enter the access code printed in Terminal. Take control, confirm the simulated checks, enable floor drive, record a route and save. The map and obstacle test in this mode are synthetic. Quit with Control-C. It cannot connect to hardware.
 
 ## 2. Build the Huawei companion (one-time development setup)
-This bundle contains Android source, **not a compiled APK**. On your Mac, install Android Studio if it is not already installed. In SDK Manager install Android SDK Platform 35 and the required build tools. Double-click `Build-Android.command`. It uses the installed Gradle or an OpenBot Android Gradle wrapper in Downloads if available. If that wrapper's Gradle version is incompatible, open this project's `android` folder in Android Studio and sync using Gradle 8.9 or a compatible version for Android Gradle Plugin 8.7.3. Build the debug APK. Transfer the resulting APK to your Huawei P30 and install it. Do not install outside trusted sources. Google Play Services for AR must be present and operational, and the app must report Depth supported for autonomous mode. The separate MG app does not overwrite the official app.
+If the [GitHub release](https://github.com/amitbhawani/mastergadgets-roboroute/releases) has a compiled RoboRoute APK, download and install it on the Huawei. Follow the build steps below only if the APK is unavailable. On your Mac, install Android Studio if it is not already installed. In SDK Manager install Android SDK Platform 35 and the required build tools. Double-click `Build-Android.command`. It uses the installed Gradle or an OpenBot Android Gradle wrapper in Downloads if available. If that wrapper's Gradle version is incompatible, open this project's `android` folder in Android Studio and sync using Gradle 8.9 or a compatible version for Android Gradle Plugin 8.7.3. Build the debug APK. Transfer the resulting APK to your Huawei P30 and install it. Do not install outside trusted sources. Google Play Services for AR must be present and operational, and the app must report Depth supported for autonomous mode. The separate MG app does not overwrite the official app.
 
 ## 3. Pair with the Mac
 - Stop any earlier MG and OpenBot server (Control-C in its Terminal).
 - Use the same trusted private Wi-Fi on Mac, Huawei and iPad. Do not expose the port to the internet.
-- Double-click `Start-Live-Robot.command`; keep Terminal open. Mac dashboard: http://localhost:8081. Enter the new access code.
-- On Huawei: force-stop the official OpenBot app, mount the phone firmly with rear camera pointing forward, power the robot on, connect the original robot USB OTG lead and allow USB permission in **MG Delivery Robot**. No Bluetooth/gamepad.
-- Enter the exact Huawei pairing URL printed in Terminal into the MG Android app, tap Connect.
+- Double-click `Start-Live-Robot.command`; keep Terminal open. Mac dashboard: http://localhost:8081. Enter the new three-digit access code.
+- On Huawei: force-stop the official OpenBot app, mount the phone firmly with rear camera pointing forward, power the robot on, connect the original robot USB OTG lead and allow USB permission in **RoboRoute**. No Bluetooth/gamepad.
+- Enter the exact Huawei pairing URL (starts with ws://) printed in Terminal into the RoboRoute Android app, tap Connect Mac. If Terminal says SIMULATION, quit and open Start-Live-Robot.command. If a private IP is not detected, use System Settings > Wi-Fi > Details > TCP/IP > IPv4 Address to replace MAC_WIFI_IP in the printed pairing URL.
 - Enter the measured rear camera lens height above the floor in cm and tap Start/reset tracking. Keep the app visible; don't lock the phone. Then tap Enable control on the Huawei when USB and Mac are connected.
 - In the Mac dashboard confirm RTR_520 feature report, actual voltage and sonar. Tap Take control if necessary.
 

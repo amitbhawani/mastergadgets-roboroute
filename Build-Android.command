@@ -19,7 +19,7 @@ else
  echo "Alternatively, install Gradle 8.9+ or use the official OpenBot clone's Gradle wrapper."
  read -rp "Press Enter to close."; exit 1
 fi
-cp "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk" "$ROOT/MG-Delivery-Robot-Android-2.0-rc1.apk"
-echo "APK built: $ROOT/MG-Delivery-Robot-Android-2.0-rc1.apk"
+cp "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk" "$ROOT/RoboRoute-Android-2.0-rc2.apk"
+echo "APK built: $ROOT/RoboRoute-Android-2.0-rc2.apk"
 echo "Install this development APK on Huawei before connecting it to the robot."
 read -rp "Press Enter to close."

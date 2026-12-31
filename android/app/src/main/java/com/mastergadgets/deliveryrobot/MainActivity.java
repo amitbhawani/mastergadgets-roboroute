@@ -34,8 +34,8 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   robot=new RobotLink(this);
   LinearLayout root=new LinearLayout(this);root.setPadding(16,12,16,12);root.setOrientation(LinearLayout.HORIZONTAL);root.setBackgroundColor(Color.rgb(16,25,35));
   ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1.3f));LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(0,0,14,0);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));
-  TextView title=new TextView(this);title.setText("MG Delivery Robot · V2.0 RC1");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
-  TextView hint=new TextView(this);hint.setText("Enter the private Huawei pairing URL from your Mac. Keep this app visible.");controls.addView(hint);
+  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC2");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
+  TextView hint=new TextView(this);hint.setText("Paste Huawei pairing URL (ws://...) shown in Mac Terminal. Keep this app visible.");controls.addView(hint);
   url=new EditText(this);url.setSingleLine(true);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);url.setHint("ws://192.168…/robot/…");url.setText(getPreferences(MODE_PRIVATE).getString("url",""));controls.addView(url,new LinearLayout.LayoutParams(-1,-2));
   Button connect=new Button(this);connect.setText("Connect Mac");connect.setOnClickListener(v->{String u=url.getText().toString().trim();if(robot.connect(u))getPreferences(MODE_PRIVATE).edit().putString("url",u).apply();openUsb();});controls.addView(connect);
   LinearLayout heights=new LinearLayout(this);TextView label=new TextView(this);label.setText("Lens height above floor (cm)");heights.addView(label);height=new EditText(this);height.setSingleLine(true);height.setInputType(2);height.setText(getPreferences(MODE_PRIVATE).getString("height","25"));heights.addView(height,new LinearLayout.LayoutParams(0,-2,1));controls.addView(heights);

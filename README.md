@@ -4,7 +4,7 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current release: v2.0.0-rc.1 — experimental source, not a production-ready product.** Fifteen automated software tests passed locally. Android compilation, real robot integration and physical safety acceptance for this release are pending. Do not operate without physical supervision and a cutoff operator.
+**Current release: v2.0.0-rc.2 — experimental release, not a production-ready product.** Eighteen automated software tests passed locally. See the Android build workflow and release assets for compilation status. Real robot integration and physical safety acceptance remain pending. Do not operate without physical supervision and a cutoff operator.
 
 ## What it implements
 
@@ -31,7 +31,7 @@ Android companion: ARCore camera/depth/pose + local watchdog
 OpenBot RTR-520: motors, sonar, bumpers, LEDs, encoders, battery
 ```
 
-The phone remains the robot's camera and spatial sensing platform. A separate Android controller, Bluetooth discovery, and cloud signaling are not required. The trusted-LAN transport is not designed for untrusted networks or public internet exposure.
+The phone remains the robot's camera and spatial sensing platform. A separate Android controller, Bluetooth discovery, and cloud signaling are not required. The trusted-LAN transport and short access code are not designed for untrusted networks or public internet exposure. Failed logins are locked after three per source address or five total until server restart.
 
 ## Quick start — simulation only
 
@@ -43,11 +43,11 @@ npm test
 node server.mjs --simulate
 ```
 
-Open `http://localhost:8081`. Enter the access code printed in Terminal. Stop with Control+C. Simulation uses artificial pose, obstacles and hardware telemetry, not a real robot.
+Open `http://localhost:8081`. Enter the three-digit access code printed in Terminal. Stop with Control+C. Simulation uses artificial pose, obstacles and hardware telemetry, not a real robot.
 
 ## Real hardware setup
 
-The first target is RTR-520 with Huawei P30 (actual phone/firmware compatibility unverified for the new companion). Requires an Android handset with functional Google Play Services for AR, USB OTG, and a supported Depth mode for autonomous navigation. The Android source requires Android Studio/JDK 17+, SDK 35 and Gradle 8.9 or a compatible version. No APK is included; build the companion before attempting live operation.
+The first target is RTR-520 with Huawei P30 (actual phone/firmware compatibility unverified for the new companion). Requires an Android handset with functional Google Play Services for AR, USB OTG, and a supported Depth mode for autonomous navigation. The Android source requires Android Studio/JDK 17+, SDK 35 and Gradle 8.9 or a compatible version. Download the companion APK from the [Releases page](https://github.com/amitbhawani/mastergadgets-roboroute/releases) if the automated build has completed successfully; otherwise build the Android source locally.
 
 Read the full [setup guide](docs/SETUP.md) and [hardware acceptance checklist](HARDWARE-AND-ACCEPTANCE.md). Never bypass hardware or safety checks. Start with all wheels securely lifted, no payload, and an operator at the physical cutoff.
 

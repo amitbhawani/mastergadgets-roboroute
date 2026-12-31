@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-rc.2 — 2026-12-31
+
+- Always display live Huawei WebSocket pairing information, even when automatic Mac Wi-Fi IPv4 detection fails. Simulator clearly explains why it cannot pair.
+- Random three-digit dashboard code; failed-login lockout, with the long phone token kept separate.
+- Automated Android debug APK build, verification and release artifact workflow.
+- Eighteen local Node tests pass. Real hardware acceptance pending.
+
 ## 2.0.0-rc.1 — 2026-12-31
 
 First public source pre-release of Master Gadgets RoboRoute.
