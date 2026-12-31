@@ -1,2 +1,2 @@
-RoboRoute 2.0.0-rc.9 — 2026-12-31
-52 Node tests passed locally, including supervised RC manual with sonar 35 cm or unavailable, reverse, deadman release, no RC arming on old Android, battery/bumper/USB/tracking/lease stop, and rejection of route recording/playback in RC. Preview correction and Android local RC watchdog require Android build verification. Physical hardware remains unverified.
+RoboRoute 2.0.0-rc.10 — 2026-12-31
+55 Node tests passed locally. Live prior RC9 dashboard captured 30/43/62/0 percent and speed governor. Regression demonstrates 40 held samples at 30% with moving encoder data, lower power ceiling after transient overspeed, and distinct input expiry without longer deadman. RC9 Android unchanged; physical continuous driving pending.

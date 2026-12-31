@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.10 — Mac-only RC power stabilisation
+
+- Live RC9 captured repeating cycle 30% → 43% → 62% → 0% and speed governor, despite already measured wheel rotation at 30%. RC now holds the working power while motion is measured, ramping slowly only while stationary. Short overspeed cuts power immediately and learns a lower ceiling; sustained overspeed still latches.
+- Separate input-expiry status; deadman, emergency, bumper, tracking, battery, Wi-Fi/USB and protected route stops unchanged. Keep RC9 Android installed.
+- 55 automated tests passed; physical continuous driving pending.
+
 ## 2.0.0-rc.9 — supervised RC manual mode
 
 - Live evidence: RC8 falsely reported a 35 cm obstruction according to the operator; both forward and reverse were blocked. Added a distinct RC mode with sonar advisory only, for an unloaded robot under direct adult supervision with a clear area and physical stop.

@@ -2,12 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
-out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC9.zip}"
+out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC10.zip}"
 mkdir -p "$(dirname "$out")"
 out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-name=RoboRoute-Mac-Update-v2.0-RC9
+name=RoboRoute-Mac-Update-v2.0-RC10
 dir="$work/$name"
 mkdir -p "$dir/payload"
 cp -p scripts/Update-and-Start.command "$dir/"
@@ -20,7 +20,7 @@ cat > "$dir/START-HERE.txt" <<'TXT'
 2. In your old RoboRoute Terminal, press Control+C.
 3. Double-click Update-and-Start.command. If asked, select your existing RoboRoute folder.
 4. Open http://localhost:8081 and enter the new three-digit access code.
-5. Install matched RC9 Android APK to use RC manual mode. Use the existing private pairing URL from Mac Terminal.
+5. Keep RC9 Android installed. Reconnect / prepare robot using the existing private pairing URL from Mac Terminal.
 6. Wait for USB connected and tap Enable control (RC2) or Connect / prepare robot (RC5/RC7/RC9) on Huawei. Click Drive RC manually for supervised manual driving. Protected driving and autonomous route teaching require verified sonar.
 Hold keyboard arrow keys or the on-screen arrows. Release to stop. Floor motor output ramps automatically; the maximum floor command and overspeed stop are unchanged. Confirm checks only after physically performing them. Use the short first-time floor brake pulse only on a clear floor with a power cutoff operator.
 RC7 Android can pause phone video encoding without pausing navigation tracking. Older APKs only hide Mac preview.

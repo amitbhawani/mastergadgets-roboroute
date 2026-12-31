@@ -16,6 +16,7 @@ const BATTERY_TTL=1500;
 // Floor mode: ramp command until movement is measured, then reduce output
 // before reaching the existing hard speed stop. No higher power or speed cap.
 const FLOOR_START=.30,FLOOR_STEP=.045,FLOOR_ADJUST_MS=150,FLOOR_TARGET=.25,FLOOR_SLOW=.32,FLOOR_MAX_SPEED=.65;
+const RC_START=.30,RC_STEP=.025,RC_ADJUST_MS=250,RC_MOTION_SPEED=.06,RC_MOTION_RPM=8;
 const SPEED_WINDOW_MIN=200,SPEED_WINDOW_MAX=450,SPEED_HOLD_MS=300,USEFUL_POWER=.25;
 // Conservative front-sonar approach envelope, given measured floor speed.
 // It limits command only: it never claims the robot can stop at an exact distance.
@@ -34,7 +35,7 @@ function governedPower(request,previous,speed,elapsed,same){
 }
 export class RobotEngine{
  constructor({now=()=>performance.now(),send=()=>{},live=true,store=null}={}){
-  Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.rawPoseSpeed=0;this.speedHistory=[];this.speedHoldUntil=-Infinity;this.speedGovernor='';this.nearSeen=false;this.sonarVerified=false;this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.rcManual=false;this.benchUntil=0;this.floorCheckUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.routes={};this.record=null;this.pausedRecord=null;this.run=null;this.location='unknown';this.status='Connect the Huawei robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.commissioned=false;this.stall=null;this.preview=true;this.autoLight=true;this.rearLight=true;this.turnLights=true;this.darkSince=null;this.brightSince=null;this.brakeUntil=0;this.announcement=null;this.announcementSeq=0;this.wasTransmittedMoving=false;this.cap=LIMIT;
+  Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.rawPoseSpeed=0;this.speedHistory=[];this.speedHoldUntil=-Infinity;this.speedGovernor='';this.nearSeen=false;this.sonarVerified=false;this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.rcManual=false;this.rcCeiling=LIMIT;this.rcMotionAt=-Infinity;this.benchUntil=0;this.floorCheckUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.routes={};this.record=null;this.pausedRecord=null;this.run=null;this.location='unknown';this.status='Connect the Huawei robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.commissioned=false;this.stall=null;this.preview=true;this.autoLight=true;this.rearLight=true;this.turnLights=true;this.darkSince=null;this.brightSince=null;this.brakeUntil=0;this.announcement=null;this.announcementSeq=0;this.wasTransmittedMoving=false;this.cap=LIMIT;
  }
  // A timed-out owner must be visibly released, even while already disarmed.
  // Expire before validating ANY motion/claim/heartbeat, not just on the periodic tick.
@@ -95,6 +96,12 @@ export class RobotEngine{
     if(this.rawPoseSpeed>FLOOR_MAX_SPEED||this.poseSpeed>FLOOR_MAX_SPEED){
      this.speedHoldUntil=t+SPEED_HOLD_MS;
      if(this.armed&&!this.bench){
+      // An actual RC overspeed pulse must not trigger an identical ramp on the
+      // next input refresh. Learn a lower power ceiling from the last command.
+      if(this.rcManual&&motion(this.cmd)){
+       const power=Math.max(Math.abs(this.cmd.l),Math.abs(this.cmd.r));
+       this.rcCeiling=Math.min(this.rcCeiling,Math.max(.12,Math.min(power*.72,power-.06)));
+      }
       if(base&&this.poseSpeed>FLOOR_MAX_SPEED&&(motion(this.cmd)||motion(this.manualDemand)||this.run||this.mode==='floor-check')){
        this.stop('Measured speed exceeded 0.65 m/s — stopped. Inspect before restarting.',true);
       }else if(motion(this.cmd)){
@@ -130,10 +137,24 @@ export class RobotEngine{
  clearSpeed(){this.poseSpeed=0;this.rawPoseSpeed=0;this.speedHistory=[];this.speedHoldUntil=-Infinity;this.speedGovernor='';}
  drivePower(want,prev,same,t){
   if(t<this.speedHoldUntil||this.poseSpeed>=FLOOR_MAX_SPEED){this.speedGovernor='Speed governor: slowing to a safe speed.';return 0;}
-  const cap=this.rcManual?LIMIT:sonarPower(this.phone.sonar,this.poseSpeed);
+  if(this.rcManual)return this.rcPower(want,prev,same,t);
+  const cap=sonarPower(this.phone.sonar,this.poseSpeed);
   if(cap===0){this.speedGovernor='Obstacle too close for useful drive power — waiting for clearance.';return 0;}
   this.speedGovernor='';
   return Math.min(cap,governedPower(want,prev,this.poseSpeed,t-this.manualAdjustAt,same));
+ }
+ rcPower(want,prev,same,t){
+  // RC is power-controlled, not a race to the maximum PWM. Once the encoders
+  // or body pose show wheel/body movement, stop accelerating automatically.
+  const cap=Math.min(want,this.rcCeiling),moving=this.poseSpeed>=RC_MOTION_SPEED||this.phone?.rpm?.some(r=>Math.abs(r)>=RC_MOTION_RPM);
+  if(!same)this.rcMotionAt=-Infinity;
+  if(moving)this.rcMotionAt=t;
+  this.speedGovernor='';
+  if(!same||prev===0)return this.poseSpeed>=FLOOR_SLOW?0:Math.min(cap,RC_START);
+  if(t-this.manualAdjustAt<RC_ADJUST_MS)return Math.min(cap,prev);
+  if(this.poseSpeed>=FLOOR_SLOW)return Math.min(cap,Math.max(0,prev-RC_STEP));
+  if(moving||t-this.rcMotionAt<500)return Math.min(cap,prev);
+  return Math.min(cap,prev+RC_STEP);
  }
  get connected(){return !!this.phone&&this.now()-this.lastRx<=LINK_TTL;}
  get tracking(){return this.connected&&!!this.pose&&this.now()-this.poseAt<=POSE_TTL;}
@@ -168,7 +189,7 @@ export class RobotEngine{
    check(checks?.physical===true&&checks?.clearArea===true&&checks?.direction===true&&checks?.stop===true&&checks?.loss===true,'Confirm supervised RC conditions and previously verified stop checks.');
    check(this.rcHealthy(),'RC requires the updated Android app, live tracking, battery, bumper feature and USB.');
    check(this.poseSpeed<FLOOR_SLOW&&this.now()>=this.speedHoldUntil,'Wait until stationary before starting RC.');
-   this.claim(id);if(this.locked)this.reset(id);this.rcManual=true;this.armed=true;this.bench=false;this.cap=LIMIT;
+   this.claim(id);if(this.locked)this.reset(id);this.rcManual=true;this.rcCeiling=LIMIT;this.rcMotionAt=-Infinity;this.armed=true;this.bench=false;this.cap=LIMIT;
    this.status='RC manual only — sonar advisory. Hold arrows; adult operator beside robot.';this.tone++;this.transmit(true);return;
   }
   if(mode==='bench')check(checks.lifted===true,'Securely raise all wheels before bench test.');
@@ -203,7 +224,7 @@ export class RobotEngine{
   }
   this.holdUntil=this.now()+300;this.transmit(true);
  }
- release(id,seq){this.own(id);if(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq){this.lastDriveSeq=seq;if(this.mode==='floor-check'){this.stop('Floor check cancelled — stopped.',false);}else if(['mission','blocked'].includes(this.mode)){this.stop('Delivery stopped by controller.',true);}else if(['idle','recording'].includes(this.mode)){this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.speedGovernor='';this.transmit(true);}}}
+ release(id,seq){this.own(id);if(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq){this.lastDriveSeq=seq;if(this.mode==='floor-check'){this.stop('Floor check cancelled — stopped.',false);}else if(['mission','blocked'].includes(this.mode)){this.stop('Delivery stopped by controller.',true);}else if(['idle','recording'].includes(this.mode)){this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.rcMotionAt=-Infinity;this.speedGovernor='';this.transmit(true);}}}
  begin(id,slot){this.own(id);check(!this.pausedRecord,'Resume or discard the paused route first.');check(this.armed&&!this.bench&&!this.rcManual&&this.mode==='idle'&&!motion(this.cmd)&&this.tracking&&this.floorHealthy()&&slots.includes(slot),'Enable floor driving and wait for tracking.');const other=slot==='kitchen'?'home':'kitchen',existing=this.routes[other];if(existing)check(dist(existing.points.at(-1),this.pose)<.45,'Start at the correct endpoint.');this.record={slot,points:[{...this.pose}],started:this.now(),session:this.session};this.grid.markTraversed(this.pose,this.now());this.mode='recording';this.status='Recording spatial waypoints. Drive manually.';}
  resumeRecord(id){this.own(id);const draft=this.pausedRecord;check(this.armed&&!this.bench&&!this.rcManual&&this.mode==='idle'&&!motion(this.cmd)&&this.tracking&&this.floorHealthy()&&draft?.session===this.session,'Start driving at the paused route point first.');const last=draft.points.at(-1);check(dist(last,this.pose)<=.18&&Math.abs(wrap(last.yaw-this.pose.yaw))<=.35,'Return to the paused position and heading first.');this.record={...draft,started:this.now()};this.pausedRecord=null;this.mode='recording';this.status='Recording resumed. Drive manually.';}
  discardRecord(id){this.own(id);check(this.mode==='idle'&&!motion(this.cmd),'Stop movement before discarding the draft.');this.pausedRecord=null;this.status='Paused route discarded.';}
@@ -223,7 +244,7 @@ export class RobotEngine{
  mission(id,slot){this.own(id);check(!this.pausedRecord,'Resume or discard paused recording first.');check(this.armed&&!this.bench&&!this.rcManual&&this.mode==='idle'&&!motion(this.cmd)&&this.floorHealthy()&&this.tracking&&this.depthFresh,'Floor driving, live depth, and tracking are required.');const route=this.routes[slot];check(route?.session===this.session&&validateRoute(route.points),'Teach this direction first.');check(dist(route.points[0],this.pose)<=.35&&Math.abs(wrap(route.points[0].yaw-this.pose.yaw))<=.55,'Place robot at the recorded starting point and heading.');
   this.run={slot,points:route.points,index:1,started:this.now(),planAt:-Infinity,stallAt:this.now(),stallPose:{...this.pose},blockedAt:null};this.mode='mission';this.location='unknown';this.status='Navigating to '+(slot==='kitchen'?'kitchen':'living room')+'.';this.tone++;this.transmit(true);
  }
- stop(msg='Emergency stop. Inspect robot.',latch=true){this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.armed=false;this.bench=false;this.rcManual=false;this.floorCheckUntil=0;if(this.record&&this.record.session===this.session&&this.record.points.length>0)this.pausedRecord=this.record;this.record=null;this.run=null;this.planned=[];this.mode='idle';this.stall=null;this.speedGovernor='';this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);}
+ stop(msg='Emergency stop. Inspect robot.',latch=true){this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.armed=false;this.bench=false;this.rcManual=false;this.rcCeiling=LIMIT;this.rcMotionAt=-Infinity;this.floorCheckUntil=0;if(this.record&&this.record.session===this.session&&this.record.points.length>0)this.pausedRecord=this.record;this.record=null;this.run=null;this.planned=[];this.mode='idle';this.stall=null;this.speedGovernor='';this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);}
  reset(id){this.own(id);check(this.mode==='idle'&&!this.armed&&!this.phone?.bumper,'Inspect robot and clear at phone first.');this.locked=false;this.status='Stop cleared. Enable control when ready.';}
  aux(id,v){this.own(id);if(v.light!==undefined){check(finite(v.light,0,1),'Invalid light level.');this.light=v.light;this.autoLight=false;}if(typeof v.autoLight==="boolean"){this.autoLight=v.autoLight;this.darkSince=null;this.brightSince=null;}if(typeof v.rearLight==='boolean')this.rearLight=v.rearLight;if(typeof v.turnLights==='boolean')this.turnLights=v.turnLights;if(typeof v.sound==='boolean')this.sound=v.sound;if(typeof v.preview==='boolean')this.preview=v.preview;if(v.tone===true)this.tone++;this.transmit(true);}
  transmit(force=false){const now=this.now();if(!force&&now-this.lastTx<100)return;this.lastTx=now;let c=this.armed?this.cmd:ZERO;const moving=motion(c);if(this.wasTransmittedMoving&&!moving)this.brakeUntil=now+1000;this.wasTransmittedMoving=moving;this.send({type:'command',seq:++this.txSeq,l:c.l,r:c.r,mode:this.armed?(this.bench?'bench':this.rcManual?'rc':this.mode==='mission'||this.mode==='blocked'?'auto':'floor'):'disarmed',indicator:this.turnLights?(c.l>c.r+.1?1:c.r>c.l+.1?-1:0):0,front:this.light,back:now<this.brakeUntil?.8:this.rearLight?(moving?Math.max(.25,this.light*.4):.15):0,preview:this.preview,announcement:this.sound&&this.announcement&&now<this.announcement.until?this.announcement.slot:null,announcementSeq:this.announcementSeq,status:this.locked?'stop':this.mode==='recording'?'record':this.mode==='mission'?'mission':this.mode==='blocked'?'blocked':this.armed?'ready':'idle',tone:this.sound?this.tone:0});}
@@ -235,7 +256,7 @@ export class RobotEngine{
   if(this.armed&&!this.bench&&(!(this.rcManual?this.rcHealthy():this.floorHealthy())||!this.tracking))this.stop(this.batteryProblem()||'Live telemetry or tracking lost — stopped.',true);
   if(this.armed&&this.mode==='floor-check'){if(!this.rcManual&&this.phone.sonar<CLEAR){this.stop('Obstacle close — stopped.',true);return;}if(t>=this.floorCheckUntil){this.stop('Floor pulse finished — verify the robot stopped safely.',false);return;}}
   if(this.armed&&!this.bench&&['idle','recording'].includes(this.mode)&&motion(this.manualDemand)&&(t>this.holdUntil||(!this.rcManual&&this.phone.sonar<CLEAR))){
-   this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;if(!this.rcManual&&this.phone.sonar<CLEAR){this.stop('Obstacle close — stopped.',true);return;}
+   this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;if(this.rcManual)this.speedGovernor='Direction input expired — hold the arrow to continue.';if(!this.rcManual&&this.phone.sonar<CLEAR){this.stop('Obstacle close — stopped.',true);return;}
   }
   if(this.armed&&this.bench&&t>this.holdUntil)this.cmd={...ZERO};
   // Hardware encoder + AR motion cross-check: a held, substantial command with
@@ -283,6 +304,6 @@ export class RobotEngine{
  state(includeMap=false){
   this.expireOwner();
   const routes=Object.fromEntries(slots.map(k=>[k,this.routes[k]?{points:this.routes[k].points,meters:this.routes[k].points.slice(1).reduce((n,p,i)=>n+dist(p,this.routes[k].points[i]),0)}:null]));
-  return {live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,rcManual:this.rcManual,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<BATTERY_TTL?this.phone.voltage:null,batteryAge:this.connected&&Number.isFinite(this.batteryAt)?Math.round(this.now()-this.batteryAt):null,batteryCutoff:this.connected?this.phone.low+.15:null,batteryReady:this.connected&&!this.batteryProblem(),benchRemaining:this.bench?Math.max(0,Math.ceil((this.benchUntil-this.now())/1000)):0,sonarVerified:this.sonarVerified,nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,pose:this.tracking?this.pose:null,poseSpeed:this.poseSpeed,rawPoseSpeed:this.rawPoseSpeed,speedGovernor:this.speedGovernor,cmd:this.cmd,routes,commissioned:this.commissioned,preview:this.preview,pausedRecord:this.pausedRecord?{slot:this.pausedRecord.slot,points:this.pausedRecord.points}:null,record:this.record?{slot:this.record.slot,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,autoLight:this.autoLight,rearLight:this.rearLight,turnLights:this.turnLights,sound:this.sound,...(includeMap?{map:this.grid.display()}: {})};
+  return {live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,rcManual:this.rcManual,rcCeiling:this.rcManual?this.rcCeiling:null,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<BATTERY_TTL?this.phone.voltage:null,batteryAge:this.connected&&Number.isFinite(this.batteryAt)?Math.round(this.now()-this.batteryAt):null,batteryCutoff:this.connected?this.phone.low+.15:null,batteryReady:this.connected&&!this.batteryProblem(),benchRemaining:this.bench?Math.max(0,Math.ceil((this.benchUntil-this.now())/1000)):0,sonarVerified:this.sonarVerified,nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,pose:this.tracking?this.pose:null,poseSpeed:this.poseSpeed,rawPoseSpeed:this.rawPoseSpeed,speedGovernor:this.speedGovernor,cmd:this.cmd,routes,commissioned:this.commissioned,preview:this.preview,pausedRecord:this.pausedRecord?{slot:this.pausedRecord.slot,points:this.pausedRecord.points}:null,record:this.record?{slot:this.record.slot,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,autoLight:this.autoLight,rearLight:this.rearLight,turnLights:this.turnLights,sound:this.sound,...(includeMap?{map:this.grid.display()}: {})};
  }
 }
