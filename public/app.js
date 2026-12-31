@@ -1,6 +1,6 @@
 'use strict';
 const $=x=>document.getElementById(x),id=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
-let s=null,map=[],mapV=-1,seq=Date.now()*1000,timer=null,dir=null,busy=false,claimBusy=false,gen=0,toast=null,polling=false,camSeq=null,previewOn=true,obstacle=false;
+let s=null,map=[],mapV=-1,seq=Date.now()*1000,timer=null,dir=null,inputSource=null,busy=false,claimBusy=false,gen=0,toast=null,polling=false,camSeq=null,previewOn=true,obstacle=false;
 function next(){return ++seq;}
 async function req(url,v,keepalive=false){const r=await fetch(url,v===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v),keepalive});if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.error||'Connection error');}return r.json();}
 function error(e){$('toast').textContent=e.message||String(e);$('toast').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('toast').hidden=true,4000);}
@@ -12,14 +12,15 @@ function render(){
  $('sonar').textContent=s.sonar==null?'—':Math.round(s.sonar)+' cm';$('battery').textContent=s.voltage==null?'—':s.voltage.toFixed(2)+' V';$('batteryDetail').textContent=s.batteryCutoff==null?'Waiting for voltage':(s.batteryReady?'Ready':s.voltage==null?'Stale':'Low')+' · cutoff '+s.batteryCutoff.toFixed(2)+' V'+(s.batteryAge==null?'':' · '+s.batteryAge+' ms');$('rpm').textContent=s.phone?.rpm?.map(Math.round).join(' / ')||'—';$('tracking').textContent=s.tracking?'Tracking':'Unavailable';$('depth').textContent=s.depthFresh?'Live':'Unavailable';$('phoneBattery').textContent=s.phone?.phoneBattery==null?'—':Math.round(s.phone.phoneBattery)+'%';$('mapState').textContent=s.tracking?(s.live?'AR session active':'Simulated map'):'Tracking unavailable';
  const names={v:'voltage',s:'sonar',i:'turn indicators',b:'bumpers',wf:'front RPM',wb:'rear RPM',wm:'middle RPM',lf:'headlights',lb:'rear LEDs',ls:'status LEDs'};
  $('hardware').textContent=s.phone?.board?(s.phone.board+' · USB '+(s.phone.usb?'connected':'offline')+' · '+(s.phone.parts.map(p=>names[p]||p).join(', ')||'Awaiting features')):'Waiting for RTR-520 firmware feature report';
- $('motor').textContent='Motor request: '+Math.round(s.cmd.l*100)+'% / '+Math.round(s.cmd.r*100)+'%';
+ $('motor').textContent='Motor output: '+Math.round(s.cmd.l*100)+'% / '+Math.round(s.cmd.r*100)+'%';
  const o=own(),idle=s.mode==='idle',ready=hardwareReady(),available=!s.owner||o,manual=o&&s.armed&&!s.locked&&['idle','recording'].includes(s.mode);
  $('controlState').textContent=o?'You have control':s.owner?'Another controller active':'Click Take control';
  $('controlState').className=o?'control-active':'control-wait';
  $('phoneReady').textContent=s.phone?.bumper?'Bumper event — inspect and enable on Huawei':ready?'Phone control enabled':s.phone?.board==='RTR_520'?'On Huawei, tap Enable control.':'Connect RTR-520 by USB and allow RoboRoute access.';
- const nextStep=!s.connected?'Connect Huawei to Mac.':s.phone?.bumper?'Bumper activated. Inspect rods and cables, then tap Enable control on Huawei.':!ready?'On Huawei tap Enable control.':!s.batteryReady?'Waiting for a fresh, sufficient robot battery reading.':!s.tracking?'Wait for phone tracking; point at a well-lit textured area.':!s.sonarVerified?(s.nearSeen?'Sonar: remove the object until the reading is at least 60 cm.':'Sonar: hold a flat object 20–30 cm in front for a moment, then remove it.'):(s.sonar<45||s.sonar==null)?'Clear at least 45 cm in front of the robot.':!available?'Another controller has control; release it on that device.':s.armed?(s.bench?'Lifted wheels only — press and hold arrows.':s.mode==='floor-check'?'Observe the short floor pulse and physical stop.':'Drive manually or record your route.'):s.locked?'Robot stopped. Inspect it, then click Start driving.':'Ready — click Start driving.';
+ const nextStep=!s.connected?'Connect Huawei to Mac.':s.phone?.bumper?'Bumper activated. Inspect rods and cables, then prepare robot on Huawei.':!ready?'On Huawei tap Enable control.':!s.batteryReady?'Waiting for a fresh, sufficient robot battery reading.':!s.tracking?'Wait for phone tracking; point at a well-lit textured area.':!s.sonarVerified?(s.nearSeen?'Sonar: remove the object until the reading is at least 60 cm.':'Sonar: hold a flat object 20–30 cm in front for a moment, then remove it.'):s.sonar==null?'No fresh sonar reading. Point at a clear, measurable area.':s.sonar<45?'Clear at least 45 cm in front of the robot.':!available?'Another controller has control; release it on that device.':s.armed?(s.bench?'Lifted wheels only — press and hold arrows.':s.mode==='floor-check'?'Observe the short floor pulse and physical stop.':(s.sonar<75+Math.min(45,Math.max(0,s.poseSpeed||0)*65)&&!s.bench?'Obstacle ahead — slowing. Keep the path clear.':'Drive manually or record your route.')):s.locked?'Robot stopped. Inspect it, then click Start driving.':'Ready — click Start driving.';
  $('nextStep').textContent=nextStep;
  $('claim').disabled=!!s.owner;$('claim').textContent=o?'Control active':s.owner?'Controller in use':'Take control';$('releaseOwner').disabled=!o;$('stop').disabled=false;$('reset').disabled=!(o&&s.locked);$('enable').disabled=!(available&&idle&&!s.armed);$('enable').textContent=s.armed?'Driving enabled':'Start driving';$('commission').disabled=!(available&&!s.armed);$('bench').disabled=!(available&&idle&&!s.armed&&ready&&s.batteryReady);$('pulse').disabled=!(available&&idle&&!s.armed&&ready&&s.batteryReady&&s.tracking&&s.sonarVerified&&s.sonar>=100);
+ if(!manual&&dir)cancel();
  document.querySelectorAll('[data-dir]').forEach(b=>b.disabled=!manual);$('zero').disabled=!o;
  for(const k of ['home','kitchen']){const rt=s.routes[k];$(k+'Info').textContent=rt?rt.meters.toFixed(1)+' m · '+rt.points.length+' spatial points':'Teach this route first';$(k).disabled=!(o&&s.armed&&!s.bench&&idle&&rt&&s.tracking&&s.depthFresh);}
  $('record').disabled=!(o&&s.armed&&!s.bench&&idle&&s.tracking);$('save').disabled=!(o&&s.mode==='recording');$('slot').disabled=!idle||!o;$('recordInfo').textContent=s.record?s.record.points.length+' points · recording':s.mission?'Waypoint '+s.mission.index+'/'+s.mission.total:'Ready';
@@ -53,9 +54,24 @@ $('record').onclick=()=>action('record',{slot:$('slot').value});$('save').onclic
 $('light').onchange=()=>action('aux',{light:Number($('light').value)/100});$('sound').onclick=()=>action('aux',{sound:!s.sound});$('beep').onclick=()=>action('aux',{tone:true});$('simObstacle').onclick=()=>{obstacle=!obstacle;action('sim-obstacle',{enabled:obstacle});};
 const dirs={up:[1,1],down:[-1,-1],left:[-1,1],right:[1,-1]};
 async function drive(g){if(busy||!dir||g!==gen)return;busy=true;const [l,r]=dirs[dir],p=s?.bench?.8:.65;const ok=await action('manual',{l:l*p,r:r*p,seq:next()},false);busy=false;if(!ok&&g===gen)cancel();}
-function start(d,b){if(b.disabled||dir)return;dir=d;const g=++gen;b.classList.add('active');drive(g);timer=setInterval(()=>drive(g),100);}
-function cancel(send=true){const was=dir;dir=null;gen++;clearInterval(timer);document.querySelectorAll('.active').forEach(b=>b.classList.remove('active'));if(send&&was)action('release',{seq:next()},true,true);}
-document.querySelectorAll('[data-dir]').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);start(b.dataset.dir,b);};for(const k of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(k,()=>cancel());b.onkeydown=e=>{if([' ','Enter'].includes(e.key)&&!e.repeat){e.preventDefault();start(b.dataset.dir,b);}};b.onkeyup=e=>{if([' ','Enter'].includes(e.key)){e.preventDefault();cancel();}};});
+function start(d,b,source){if(b.disabled||dir||document.hidden||$('setup').open)return;dir=d;inputSource=source;const g=++gen;b.classList.add('active');drive(g);timer=setInterval(()=>drive(g),100);}
+function cancel(send=true){const was=dir;dir=null;inputSource=null;gen++;clearInterval(timer);document.querySelectorAll('[data-dir].active').forEach(b=>b.classList.remove('active'));if(send&&was)action('release',{seq:next()},true,true);}
+function releaseInput(source){if(inputSource===source)cancel();}
+document.querySelectorAll('[data-dir]').forEach(b=>{
+ b.onpointerdown=e=>{if(e.button!==0||dir)return;e.preventDefault();b.setPointerCapture(e.pointerId);start(b.dataset.dir,b,'pointer:'+e.pointerId);};
+ for(const k of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(k,e=>releaseInput('pointer:'+e.pointerId));
+ b.onkeydown=e=>{if([' ','Enter'].includes(e.key)&&!e.repeat){e.preventDefault();start(b.dataset.dir,b,'button:'+b.dataset.dir+':'+e.key);}};
+ b.onkeyup=e=>{if([' ','Enter'].includes(e.key)){e.preventDefault();releaseInput('button:'+b.dataset.dir+':'+e.key);}};
+});
+const arrowKeys={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'};
+const editing=target=>!!target?.closest?.('input,textarea,select,[contenteditable="true"],[role="textbox"]');
+document.addEventListener('keydown',e=>{
+ const d=arrowKeys[e.key];if(!d||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||editing(e.target)||$('setup').open||document.hidden||!own())return;
+ const b=document.querySelector('[data-dir="'+d+'"]');if(!b||b.disabled)return;
+ e.preventDefault();if(!e.repeat)start(d,b,'arrow:'+e.key);
+});
+document.addEventListener('keyup',e=>{if(arrowKeys[e.key]&&inputSource==='arrow:'+e.key){e.preventDefault();releaseInput('arrow:'+e.key);}});
+document.addEventListener('focusin',e=>{if(editing(e.target)&&dir)cancel();});
 $('zero').onclick=()=>{cancel(false);action('release',{seq:next()});};
 // On hide, cancel all local motion and release the actual owner. No auto-rearm.
 function suspend(){cancel(false);if(s?.owner===id){action('release-owner',{},true,true);}}

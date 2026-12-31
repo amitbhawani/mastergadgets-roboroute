@@ -1,10 +1,4 @@
-RoboRoute 2.0.0-rc.5 — 2026-12-31
-32 Node tests passed. Added Start drive recovery, collision/ownership checks,
-single 250-ms supervised floor braking pulse and stop conditions.
-RC4 actual lifted-wheel movement in all directions reported by owner.
-Live RC4 floor block verified: sonarVerified=false, no bumper latch,
-battery 10.73 V, tracking active, depth unavailable, phone enabled.
-RC5 keeps all low-voltage, stale data, bumper, lease and network stop safety gates.
-Android RC5 optional Connect / prepare and corrected telemetry timestamp snapshot
-require build/signature verification and device testing. Existing RC2 compatible.
-No real floor motion, braking or autonomous route acceptance verified yet.
+RoboRoute 2.0.0-rc.6 — 2026-12-31
+39 Node tests passed, including keyboard hold/release, floor motor ramp/slowdown, progressive sonar approach, hard overspeed stop and previous interlocks.
+Live RC5 dashboard confirmed armed, then latched with measured speed exceeding supervised limit; live phone reported bumper latched, sonar unavailable, battery 10.69 V.
+RC6 retains 65% maximum floor request and 0.65 m/s hard stop, plus all bumper, sonar, battery and link protections. RC2/RC5 APK unchanged. Continuous floor drive and autonomous route replay not yet hardware verified.

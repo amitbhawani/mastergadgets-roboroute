@@ -85,3 +85,31 @@ test('floor-braking pulse demands one metre clearance and stops on obstacle or l
  e.startDrive(id,verified,'floor-check');f.set(blocker);f.step(50);assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
  }
 });
+
+test('held manual floor input ramps gradually and slows before existing hard overspeed cutoff',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);
+ e.manual(id,.65,.65,1);assert.equal(e.cmd.l,.40);
+ f.step(100);e.manual(id,.65,.65,2);assert.ok(e.cmd.l>.4&&e.cmd.l<.65);
+ f.step(100);e.manual(id,.65,.65,3);assert.ok(e.cmd.l>.46&&e.cmd.l<.65);
+ const before=e.cmd.l;f.set({pose:{x:.045,z:0,yaw:0}}); // same timestamp; next measured movement below cutoff
+ f.step(100);f.set({pose:{x:.085,z:0,yaw:0}});
+ // A 400ms/s measured speed is soft-throttled, never increased.
+ e.poseSpeed=.40;e.manual(id,.65,.65,4);assert.ok(e.cmd.l<before);assert.equal(e.armed,true);
+ f.step(100);e.poseSpeed=.70; // read from real pose in the next test
+ e.release(id,5);assert.equal(e.cmd.l,0);assert.equal(e.manualDemand.l,0);
+});
+test('hard speed limit remains active; stale held key cannot re-enable movement',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);e.manual(id,.65,.65,1);
+ // Advance the pose clock in controlled steps then inject a valid, too-fast sample.
+ f.step(50);e.pose={x:-.05,z:0,yaw:0};e.poseAt-=50;f.report();
+ assert.equal(e.armed,false);assert.equal(e.locked,true);assert.equal(e.cmd.l,0);
+ assert.match(e.status,/Measured speed exceeded/);assert.throws(()=>e.manual(id,.65,.65,2),/Measured speed exceeded/);
+});
+test('progressive front sonar limit slows held input before the hard stop; no restart after stop',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);e.manual(id,.65,.65,1);
+ f.step(100);e.manual(id,.65,.65,2);const open=e.cmd.l;
+ f.set({sonar:65});assert.ok(e.cmd.l<open);const slow=e.cmd.l;
+ f.step(100);e.manual(id,.65,.65,3);assert.ok(e.cmd.l<=slow+1e-9);assert.equal(e.armed,true);
+ f.set({sonar:44});assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
+ f.set({sonar:150});assert.throws(()=>e.manual(id,.65,.65,4));assert.equal(e.cmd.l,0);
+});

@@ -2,16 +2,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
-out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC5.zip}"
+out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC6.zip}"
 mkdir -p "$(dirname "$out")"
 out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-name=RoboRoute-Mac-Update-v2.0-RC5
+name=RoboRoute-Mac-Update-v2.0-RC6
 dir="$work/$name"
 mkdir -p "$dir/payload"
 cp -p scripts/Update-and-Start.command "$dir/"
-for f in engine.mjs server.mjs public/app.js public/index.html public/style.css package.json package-lock.json test/engine.test.mjs test/lease-integration.test.mjs README.md CHANGELOG.md docs/SETUP.md TEST-RESULTS.txt; do
+for f in engine.mjs server.mjs public/app.js public/index.html public/style.css package.json package-lock.json test/engine.test.mjs test/integration.test.mjs test/keyboard-input.test.mjs test/lease-integration.test.mjs README.md CHANGELOG.md docs/SETUP.md TEST-RESULTS.txt; do
   mkdir -p "$dir/payload/$(dirname "$f")"
   cp "$f" "$dir/payload/$f"
 done
@@ -21,8 +21,8 @@ cat > "$dir/START-HERE.txt" <<'TXT'
 3. Double-click Update-and-Start.command. If asked, select your existing RoboRoute folder.
 4. Open http://localhost:8081 and enter the new three-digit access code.
 5. On Huawei, reconnect using the saved pairing URL; no APK reinstall.
-6. Wait for USB connected and tap Enable control on the existing Huawei RC2 app. Click Start driving on Mac; follow the displayed instructions.
-Confirm checks only after physically performing them. Use the short first-time floor brake pulse only on a clear floor with a power cutoff operator.
+6. Wait for USB connected and tap Enable control (RC2) or Connect / prepare robot (RC5) on Huawei. Click Start driving on Mac; follow the displayed instructions.
+Hold keyboard arrow keys or the on-screen arrows. Release to stop. Floor motor output ramps automatically; the maximum floor command and overspeed stop are unchanged. Confirm checks only after physically performing them. Use the short first-time floor brake pulse only on a clear floor with a power cutoff operator.
 Hide preview stops Mac image fetching only. Phone tracking and streaming remain active.
 TXT
 rm -f "$out"

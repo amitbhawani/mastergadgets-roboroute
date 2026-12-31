@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-rc.6 — 2026-12-31 (Mac-only)
+
+- Live RC5 stop identified: measured speed exceeded supervised limit; bumper also latched.
+- Manual floor output ramps from 40% to the existing 65% maximum only while a direction is held, and reduces proactively as measured speed rises. Progressively throttle near front obstacles starting at approximately 75–117 cm depending on measured speed, with the existing 45 cm stop boundary. Hard overspeed, bumper, sonar, battery and link stops remain.
+- Keyboard arrows use the same held-input watchdog as the on-screen arrows; releasing or losing focus stops movement.
+- 39 automated tests passed. Live continuous driving and route replay remain unverified. Existing RC2 and RC5 Android companions retain pairing compatibility.
+
 ## 2.0.0-rc.5 — 2026-12-31
 
 - One Start driving action claims ownership and clears a previously inspected stop without auto-motion. Visible exact readiness guidance; telemetry and accessories are collapsed.
