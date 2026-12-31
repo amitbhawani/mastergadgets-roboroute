@@ -1,7 +1,9 @@
-RoboRoute 2.0.0-rc.2 — local verification, 2026-12-31
-18 Node tests passed, including HTTP/WebSocket mock integration, route storage,
-known-clear obstacle detours, telemetry/ownership timeout, LAN detection,
-pairing URL fallback and random PIN/failed login lockout.
-Android APK compilation is delegated to the GitHub Actions workflow; check the run
-and actual signed debug build artifact. Physical Huawei P30/RTR-520 tests and
-live Mac/iPad browser checks are still pending. Not production-ready.
+RoboRoute 2.0.0-rc.3 — Mac-only update, 2026-12-31
+23 Node tests passed, including actual HTTP regression for expired control
+ownership and clearing a latched stop without restarting the server, plus
+explicit release, competing controller, and fail-safe disarming.
+RC2 Android APK is unchanged; installing a new APK is not required.
+Mac preview toggle pauses dashboard image requests; ARCore and phone-side JPEG
+generation remain active. This does not switch off the phone camera.
+Physical Huawei P30/RTR-520 tests and live Mac/iPad browser checks are pending.
+Not production-ready.

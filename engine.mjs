@@ -5,10 +5,23 @@ export class RobotEngine{
  constructor({now=()=>performance.now(),send=()=>{},live=true,store=null}={}){
   Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.nearSeen=false;this.sonarVerified=false;this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.benchUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.routes={};this.record=null;this.run=null;this.location='unknown';this.status='Connect the Huawei robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.cap=LIMIT;
  }
- claim(id){check(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id),'Invalid controller.');if(this.owner&&this.owner!==id&&this.now()-this.beat<LEASE)throw Error('Another controller is active. Release it first.');if(this.owner!==id){this.stop('Controller changed — disarmed.',false);this.lastDriveSeq=-1;}this.owner=id;this.beat=this.now();}
- own(id){check(this.owner===id&&this.now()-this.beat<=LEASE,'Take control first.');}
+ // A timed-out owner must be visibly released, even while already disarmed.
+ // Expire before validating ANY motion/claim/heartbeat, not just on the periodic tick.
+ expireOwner(){
+  if(!this.owner||this.now()-this.beat<=LEASE)return false;
+  const wasArmed=this.armed;this.owner=null;this.beat=-Infinity;this.lastDriveSeq=-1;
+  this.stop('Control session expired — stopped. Click Take control.',wasArmed);
+  return true;
+ }
+ claim(id){
+  check(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id),'Invalid controller.');
+  this.expireOwner();if(this.owner&&this.owner!==id)throw Error('Another controller is active. Release it first.');
+  if(this.owner!==id){this.stop(this.locked?'Control active — click Clear stop after checking the robot.':'Control active — robot disarmed.',false);this.lastDriveSeq=-1;}
+  this.owner=id;this.beat=this.now();
+ }
+ own(id){this.expireOwner();check(this.owner!==null&&this.owner===id,'Control expired. Click Take control.');}
  heartbeat(id){this.own(id);this.beat=this.now();}
- releaseOwner(id){this.own(id);this.stop('Control released.',false);this.owner=null;}
+ releaseOwner(id){this.own(id);this.stop('Control released — robot disarmed.',false);this.owner=null;this.beat=-Infinity;this.lastDriveSeq=-1;}
  newPhone(){this.stop('Phone connected — disarmed.',false);this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.lastSonarSample=null;this.phone=null;this.sonarVerified=false;this.nearSeen=false;}
  disconnect(){this.stop('Robot connection lost. Use physical cutoff if needed.',true);this.phone=null;this.lastRx=-Infinity;this.sonarVerified=false;this.nearSeen=false;this.pose=null;}
  changedSession(session){this.stop('New AR session. Teach the routes again.',false);this.session=session;this.grid=new Grid(this.grid.radius);this.mapVersion++;this.routes={};this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.lastDepth=-1;this.location='unknown';this.lastSonarSample=null;this.sonarVerified=false;this.nearSeen=false;const saved=this.store?.load(session,this.now());if(saved){this.routes=saved.routes;this.grid=saved.grid;this.status='Saved routes restored in the same AR session. Recheck hardware and start position.';}}
@@ -73,7 +86,7 @@ export class RobotEngine{
  aux(id,v){this.own(id);if(v.light!==undefined){check(finite(v.light,0,1),'Invalid light level.');this.light=v.light;}if(typeof v.sound==='boolean')this.sound=v.sound;if(v.tone===true)this.tone++;this.transmit(true);}
  transmit(force=false){const now=this.now();if(!force&&now-this.lastTx<100)return;this.lastTx=now;let c=this.armed?this.cmd:ZERO;this.send({type:'command',seq:++this.txSeq,l:c.l,r:c.r,mode:this.armed?(this.bench?'bench':this.mode==='mission'||this.mode==='blocked'?'auto':'floor'):'disarmed',indicator:c.l>c.r+.1?1:c.r>c.l+.1?-1:0,front:this.light,back:motion(c)?Math.max(.25,this.light*.4):.15,status:this.locked?'stop':this.mode==='recording'?'record':this.mode==='mission'?'mission':this.mode==='blocked'?'blocked':this.armed?'ready':'idle',tone:this.sound?this.tone:0});}
  tick(){
-  const t=this.now(),dt=t-this.lastTick;this.lastTick=t;
+  const t=this.now(),dt=t-this.lastTick;this.lastTick=t;this.expireOwner();
   if(this.armed&&(!this.hardware()||!this.owner||t-this.beat>LEASE||dt>400))this.stop('Safety timeout — stopped.',true);
   if(this.armed&&this.bench&&(!this.phone||this.phone.voltage===null||t-this.batteryAt>=1500||this.phone.voltage<=this.phone.low+.15))this.stop('Battery telemetry low or stale — stopped.',true);
   if(this.armed&&this.bench&&t>this.benchUntil)this.stop('Lifted-wheel test ended.',false);
@@ -112,6 +125,7 @@ export class RobotEngine{
   this.transmit();
  }
  state(includeMap=false){
+  this.expireOwner();
   const routes=Object.fromEntries(slots.map(k=>[k,this.routes[k]?{points:this.routes[k].points,meters:this.routes[k].points.slice(1).reduce((n,p,i)=>n+dist(p,this.routes[k].points[i]),0)}:null]));
   return {live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<1500?this.phone.voltage:null,sonarVerified:this.sonarVerified,nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,pose:this.tracking?this.pose:null,poseSpeed:this.poseSpeed,cmd:this.cmd,routes,record:this.record?{slot:this.record.slot,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,sound:this.sound,...(includeMap?{map:this.grid.display()}: {})};
  }

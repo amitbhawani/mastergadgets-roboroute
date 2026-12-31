@@ -1,0 +1,21 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {spawn} from 'node:child_process';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+test('HTTP dashboard recovers expired owner and clears latched stop without server restart',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'roboroute-lease-'));
+ const p=spawn(process.execPath,['server.mjs','--simulate'],{cwd:new URL('..',import.meta.url),env:{...process.env,MG_PORT:'18090',MG_PIN:'123',MG_DATA_DIR:dir}});t.after(()=>{p.kill('SIGTERM');fs.rmSync(dir,{recursive:true,force:true});});
+ let log='';p.stdout.on('data',c=>log+=c);p.stderr.on('data',c=>log+=c);
+ for(let i=0;i<100&&!log.includes('Access code:');i++)await wait(30);assert.match(log,/Access code: 123/);
+ const base='http://127.0.0.1:18090',id='a'.repeat(32),headers={'Content-Type':'application/json'};
+ const login=await fetch(base+'/api/login',{method:'POST',headers,body:'{"pin":"123"}'});assert.equal(login.status,200);headers.Cookie=login.headers.get('set-cookie').split(';')[0];
+ const act=(action,extra={})=>fetch(base+'/api/action',{method:'POST',headers,body:JSON.stringify({action,id,...extra})});
+ const state=async()=>await(await fetch(base+'/api/state',{headers})).json();
+ assert.equal((await act('claim')).status,200);assert.equal((await act('stop')).status,200);
+ assert.equal((await state()).owner,id);assert.equal((await state()).locked,true);
+ await wait(1200);
+ assert.equal((await act('reset')).status,400);assert.equal((await state()).owner,null);
+ assert.equal((await act('claim')).status,200);assert.equal((await act('reset')).status,200);
+ const now=await state();assert.equal(now.owner,id);assert.equal(now.locked,false);assert.equal(now.armed,false);assert.equal(now.cmd.l,0);
+ const next='b'.repeat(32);assert.equal((await act('claim',{id:next})).status,400);
+ assert.equal((await act('release-owner')).status,200);assert.equal((await state()).owner,null);
+ assert.equal((await act('claim',{id:next})).status,200);assert.equal((await state()).owner,next);
+});

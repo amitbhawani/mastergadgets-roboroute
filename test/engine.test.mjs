@@ -18,3 +18,26 @@ test('independent controller lease, release disarms',()=>{const f=fixture(),e=f.
 test('bench cannot record or run, caps at .8, times out',()=>{const f=fixture(),e=f.e;assert.throws(()=>e.arm(id,'bench',{physical:true}));e.arm(id,'bench',all);assert.throws(()=>e.manual(id,1,1,1));e.manual(id,.8,.8,2);assert.throws(()=>e.begin(id,'kitchen'));f.step(30100);assert.equal(e.armed,false);});
 test('spatial record and playback use pose, new session invalidates routes',()=>{const f=fixture(),e=f.e;e.arm(id,'floor',all);e.begin(id,'kitchen');for(let i=1;i<=8;i++){f.step(300);f.set({pose:{x:i*.1,z:0,yaw:0}});}f.step(100);e.save(id);assert.ok(e.routes.kitchen.points.length>=3);assert.throws(()=>e.mission(id,'kitchen'));for(let i=7;i>=0;i--){f.step(300);f.set({pose:{x:i*.1,z:0,yaw:0}});}f.step(100);for(let i=-7;i<16;i++)for(let j=-7;j<=7;j++)e.grid.add((i+.5)*.15,(j+.5)*.15,'floor',0);e.mission(id,'kitchen');f.step(100);assert.equal(e.mode,'mission');assert.ok(e.planned.length);f.set({session:'2'.repeat(32)});assert.equal(e.armed,false);assert.deepEqual(e.routes,{});});
 test('no fake arrival if map is unknown, mission blocks',()=>{const f=fixture(),e=f.e;e.arm(id,'floor',all);e.routes.kitchen={session,points:[{x:0,z:0,yaw:0},{x:.35,z:0,yaw:0},{x:.7,z:0,yaw:0}]};e.mission(id,'kitchen');f.step(100);assert.equal(e.mode,'blocked');assert.equal(e.cmd.l,0);});
+test('expired disarmed owner disappears and original tab can reclaim and clear stop',()=>{
+ const f=fixture(),e=f.e;e.stop();f.step(1100,true,false);
+ assert.equal(e.state().owner,null);assert.equal(e.locked,true);
+ assert.throws(()=>e.reset(id),/Control expired/);
+ e.claim(id);assert.equal(e.state().owner,id);e.reset(id);assert.equal(e.locked,false);assert.equal(e.armed,false);
+ e.arm(id,'bench',all);e.manual(id,.8,.8,1);assert.equal(e.cmd.l,.8);
+});
+test('expired armed owner is stopped and cannot re-arm by reclaim or old heartbeat',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'bench',all);e.manual(id,.8,.8,1);f.step(1100,true,false);
+ assert.equal(e.state().owner,null);assert.equal(e.armed,false);assert.equal(e.locked,true);assert.equal(e.cmd.l,0);
+ assert.throws(()=>e.heartbeat(id),/Control expired/);e.claim(id);assert.equal(e.armed,false);assert.equal(e.locked,true);
+ assert.throws(()=>e.manual(id,.8,.8,2));e.reset(id);assert.equal(e.armed,false);
+});
+test('taking control after timeout does not revive previous motion even before tick',()=>{
+ let t=0;const sent=[],e=new RobotEngine({now:()=>t,send:c=>sent.push(c)});e.claim(id);
+ e.armed=true;e.cmd={l:.8,r:.8};t=1001;e.claim(id);
+ assert.equal(e.armed,false);assert.equal(e.locked,true);assert.equal(e.state().owner,id);assert.equal(sent.at(-1).l,0);
+});
+test('explicit foreground release frees controller for a different tab',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'bench',all);e.manual(id,.8,.8,1);
+ e.releaseOwner(id);assert.equal(e.state().owner,null);assert.equal(e.cmd.l,0);assert.equal(e.armed,false);
+ e.claim(other);assert.equal(e.state().owner,other);assert.throws(()=>e.heartbeat(id),/Control expired/);
+});

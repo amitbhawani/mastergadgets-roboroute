@@ -1,5 +1,8 @@
-# RoboRoute V2.0 RC2 — setup and physical acceptance
+# RoboRoute V2.0 RC3 (Mac) — setup and physical acceptance
 **Development release, not a certified safety system.** Mac-hosted controller for OpenBot RTR-520, a dedicated Huawei P30 Android bridge, and optional iPad browser. No gamepad, stock OpenBot discovery, Google login or internet signaling service needed. Physical operation has not been tested with this build. The Android component must be built and installed before live use.
+
+## RC2 users — Mac-only update
+Stop the RC2 Terminal with Control+C. Extract the RC3 Mac Update ZIP and double-click Update-and-Start.command. The update locates your RC2 folder (or asks you to select it), backs up changed files, preserves the phone pairing URL and local route data, and starts RC3. On Huawei keep the existing RC2 APK and tap Connect Mac if necessary. After switching tabs, click Take control again; no motor motion automatically resumes.
 
 ## 1. Try the dashboard, with no robot
 Clone the repository or extract the source ZIP. From the project directory, run `npm ci` (Node.js 20+ required). Double-click `Start-Simulator.command`. Open http://localhost:8081 and enter the access code printed in Terminal. Take control, confirm the simulated checks, enable floor drive, record a route and save. The map and obstacle test in this mode are synthetic. Quit with Control-C. It cannot connect to hardware.
@@ -31,4 +34,4 @@ Before commissioning autonomous operation, verify braking on a flat clear floor 
 Open the iPad URL printed in Terminal on Safari, enter access code. Release control on the Mac, then Take control on iPad. A control transfer disarms the robot. Only one controller can command motion; other logged-in devices can stop it. Keep the controlling browser visible and robot in sight, with an operator at the cutoff.
 
 ## What to verify before any sale
-Read [HARDWARE-AND-ACCEPTANCE.md](../HARDWARE-AND-ACCEPTANCE.md) and [TEST-RESULTS.txt](../TEST-RESULTS.txt). RC1 is source-level development software, not a shipping product. No hardware results, Android build, release signature or commercial certification have been established. Use only with a physically supervised unloaded robot until all checks pass; no liquid or payload without validating capacity, balance and braking with the manufacturer. Do not sell as a finished or bug-free autonomous delivery system.
+Read [HARDWARE-AND-ACCEPTANCE.md](../HARDWARE-AND-ACCEPTANCE.md) and [TEST-RESULTS.txt](../TEST-RESULTS.txt). This is experimental software, not a shipping product. Android RC2 compilation and signature verification passed; physical acceptance and commercial certification remain pending. Use only with a physically supervised unloaded robot until all checks pass; no liquid or payload without validating capacity, balance and braking with the manufacturer. Do not sell as a finished or bug-free autonomous delivery system.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0-rc.3 — 2026-12-31 (Mac-only)
+
+- Fixed expired browser ownership: a stale owner is released whether disarmed or moving. Reclaiming never re-arms or revives previous motor commands.
+- Every page loads with a unique controller ID; hidden tabs release control and stop.
+- Clear control status and explicit Huawei enable-control instruction.
+- Added unit and real HTTP regression tests for reclaim and Clear stop.
+- Existing compiled Android RC2 companion is unchanged; in-place Mac update preserves its pairing URL and local route data.
+
+- Mac camera preview can be hidden without interrupting AR tracking (phone camera and its image stream remain active).
+
 ## 2.0.0-rc.2 — 2026-12-31
 
 - Always display live Huawei WebSocket pairing information, even when automatic Mac Wi-Fi IPv4 detection fails. Simulator clearly explains why it cannot pair.
@@ -21,3 +31,4 @@ First public source pre-release of Master Gadgets RoboRoute.
 **Not yet verified:** Android build/install, actual RTR-520/Huawei P30 hardware, real-world navigation, real Mac/iPad browser rendering. No signed APK or commercial-grade safety certification. Earlier private experiments are not released because they used superseded connection mechanisms and are not current supported versions.
 
 Future versions will be maintained in this repository with separate Git tags, release notes, and test evidence.
+
