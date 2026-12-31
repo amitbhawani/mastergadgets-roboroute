@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.mastergadgets.deliveryrobot'
  compileSdk 35
- defaultConfig { applicationId 'com.mastergadgets.deliveryrobot'; minSdk 26; targetSdk 34; versionCode 20012; versionName '2.0.0-rc12' }
+ defaultConfig { applicationId 'com.mastergadgets.deliveryrobot'; minSdk 26; targetSdk 34; versionCode 20013; versionName '2.0.0-rc13' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {

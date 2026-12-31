@@ -4,7 +4,7 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current release: v2.0.0-rc.12 — corrected spatial reference and timing.** The owner observed RC11 overspeed and position jumps live. RC12 measures camera position relative to a tracked ARCore anchor and uses phone capture timestamps for motion estimates. It retains 80% maximum supervised RC command, physical-speed limit and other safeguards; captured stop measurements remain visible. Requires matched RC12 Android for RC manual. Actual physical acceptance remains pending.
+**Current prerelease: v2.0.0-rc.13 — direct RC motor control.** The previous manual mode stopped on camera-estimated speed and loss of tracking. The new matched Android and Mac use independent direct USB motor commands, capped at 80% demand (not a verified ground speed), with release-to-stop, front sonar, battery, bumper and independent connection watchdogs. Protected route driving retains camera speed and tracking interlocks. Physical acceptance remains pending. See the [upstream control audit](docs/UPSTREAM-CONTROL-AUDIT.md).
 
 ## What it implements
 
@@ -65,4 +65,4 @@ If this project is useful, consider starring it, opening an issue with your hard
 
 RoboRoute's original source is available under the [MIT license](LICENSE); dependencies remain subject to their own licenses and terms.
 
-RC manual mode makes sonar advisory only. Operate unloaded, directly in sight, adult at physical power switch, no children, pets, stairs or obstacles nearby; hold an arrow to move and release to stop. It does not permit route teaching or automatic delivery. Protected driving remains sonar-interlocked.
+Direct RC manual mode requires fresh front sonar for forward motion and stops below 45 cm. It does not provide turn/reverse collision avoidance or a measured speed limit. Operate unloaded, directly in sight, adult at physical power switch, no children, pets, stairs or obstacles nearby; hold an arrow to move and release to stop. It does not permit route teaching or automatic delivery. Protected driving remains sonar-interlocked.

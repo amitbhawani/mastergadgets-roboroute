@@ -1,0 +1,12 @@
+# RC13: upstream OpenBot control audit
+
+Reference: ob-f/OpenBot commit [ca03d120](https://github.com/ob-f/OpenBot/tree/ca03d120a96a2f0d634c7bc1691c962fb54bc54c).
+
+- [Vehicle.java, USB/control/heartbeat](https://github.com/ob-f/OpenBot/blob/ca03d120a96a2f0d634c7bc1691c962fb54bc54c/robot/android/app/src/main/java/org/openbot/app/robot/vehicle/Vehicle.java#L390-L459): left/right speed multipliers become signed integer motor commands `cL,R`; separate heartbeat sends `h750` every 250 ms. Camera pose is not consulted here.
+- [Firmware main control loop](https://github.com/ob-f/OpenBot/blob/ca03d120a96a2f0d634c7bc1691c962fb54bc54c/firmware/openbot/openbot.ino#L1475-L1517): heartbeat expiry zeros motor requests; bumper processing is independent.
+- [Firmware front obstacle stop](https://github.com/ob-f/OpenBot/blob/ca03d120a96a2f0d634c7bc1691c962fb54bc54c/firmware/openbot/openbot.ino#L1799-L1805): forward obstacle stop when both requests are positive and sonar is close. [Control parser](https://github.com/ob-f/OpenBot/blob/ca03d120a96a2f0d634c7bc1691c962fb54bc54c/firmware/openbot/openbot.ino#L2079-L2122) accepts signed left/right commands and heartbeat timeouts.
+- [Official controller documentation](https://www.openbot.org/docs/controller/): keyboard browser control is supported. Dynamic Speed documented in the Android README is an auto-mode behavior, not a manual camera speed governor.
+
+RC12 physical observations: 0.67 m/s with RPM -1100/-1177 during a turn; 1.09 m/s with RPM 0/0. Neither trace establishes actual calibrated body speed. The previous camera-derived 0.65 m/s manual latch is a RoboRoute design, not upstream manual control. RC13 keeps camera motion estimates for navigation and diagnostics; direct RC receives a distinct phone command mode. Independent browser deadman (300 ms), phone watchdog (500 ms), firmware heartbeat request (600 ms, sent every 200 ms), physical bumpers, voltage, explicit start, and front sonar checks remain. Front sonar is not full collision protection; the threshold is 45 cm, not a guaranteed braking distance. The 80% command cap is not a calibrated physical speed. Do not use this mode for autonomous navigation. No firmware flash is required.
+
+Acceptance: sustained held forward and pivot movement, immediate release/STOP, measured real braking, front sonar stop, and physical link-loss stop on the user's actual unloaded RTR-520. No passing software test establishes those physical results.

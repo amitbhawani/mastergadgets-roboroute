@@ -1,2 +1,2 @@
-RoboRoute 2.0.0-rc.12 — 2026-12-31
-61 Node tests passed locally, including Wi-Fi burst timing, confirmed overspeed retention, and tracking discontinuity evidence. Android anchor integration requires CI build and physical acceptance. Motor command remains 80% in supervised RC mode; actual floor movement, braking, tracking and autonomous delivery remain unverified.
+RoboRoute 2.0.0-rc.13 — 2026-12-31
+Regression reproductions use the reported RC12 0.67 and 1.09 m/s camera traces, missing tracking and conflicting RPM readings. Direct RC and protected navigation tested separately in software. Physical continuous drive, braking, sensor behavior and autonomous delivery remain unverified. Android build/signature verification performed by the release workflow.

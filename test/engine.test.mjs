@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {RobotEngine} from '../engine.mjs';
 const id='a'.repeat(32),other='b'.repeat(32),session='1'.repeat(32),all={physical:true,lifted:true,direction:true,stop:true,loss:true,sonar:true,clear:true};
 function fixture(){
- let clock=0,seq=0,pose={x:0,z:0,yaw:0},sonar=25,voltage=12,voltageAge=0,sonarAge=0,enabled=true,usb=true,bumper=false,tracking=true,depth=true,rcManualSupported=false,rcPower80Supported=true,anchoredPoseSupported=true,captureTime=null,rpm=[0,0],sid=session;
+ let clock=0,seq=0,pose={x:0,z:0,yaw:0},sonar=25,voltage=12,voltageAge=0,sonarAge=0,enabled=true,usb=true,bumper=false,tracking=true,depth=true,rcManualSupported=false,directManualSupported=true,rcPower80Supported=true,anchoredPoseSupported=true,captureTime=null,rpm=[0,0],sid=session;
  const sent=[],e=new RobotEngine({now:()=>clock,send:c=>sent.push(c)});e.claim(id);e.newPhone();
- const report=(points=Array.from({length:24},(_,i)=>[5+i*.15,5,'floor']))=>e.report({seq:++seq,session:sid,enabled,usb,board:'RTR_520',parts:['s','v','b','lf','lb','ls','i','wf','wb'],sonar,sonarSample:seq,sonarAge,voltage,voltageAge,low:9,rpm,rpmAge:0,bumper,tracking,pose,poseAge:0,depthSupported:depth,depthId:seq,depthAge:0,points,phoneBattery:80,rcManualSupported,rcPower80Supported,anchoredPoseSupported,poseCaptureMs:captureTime??clock});
+ const report=(points=Array.from({length:24},(_,i)=>[5+i*.15,5,'floor']))=>e.report({seq:++seq,session:sid,enabled,usb,board:'RTR_520',parts:['s','v','b','lf','lb','ls','i','wf','wb'],sonar,sonarSample:seq,sonarAge,voltage,voltageAge,low:9,rpm,rpmAge:0,bumper,tracking,pose,poseAge:0,depthSupported:depth,depthId:seq,depthAge:0,points,phoneBattery:80,directManualSupported,rcManualSupported,rcPower80Supported,anchoredPoseSupported,poseCaptureMs:captureTime??clock});
  const step=(ms,updates=true,heart=true)=>{for(let i=0;i<ms;i+=50){clock+=Math.min(50,ms-i);if(updates)report();if(heart){try{e.heartbeat(id);}catch{}}e.tick();}};
- const set=v=>{if(v.pose)pose=v.pose;if(v.sonar!==undefined)sonar=v.sonar;if(v.voltage!==undefined)voltage=v.voltage;if(v.voltageAge!==undefined)voltageAge=v.voltageAge;if(v.sonarAge!==undefined)sonarAge=v.sonarAge;if(v.enabled!==undefined)enabled=v.enabled;if(v.usb!==undefined)usb=v.usb;if(v.bumper!==undefined)bumper=v.bumper;if(v.tracking!==undefined)tracking=v.tracking;if(v.depth!==undefined)depth=v.depth;if(v.rcManualSupported!==undefined)rcManualSupported=v.rcManualSupported;if(v.rcPower80Supported!==undefined)rcPower80Supported=v.rcPower80Supported;if(v.anchoredPoseSupported!==undefined)anchoredPoseSupported=v.anchoredPoseSupported;if(v.captureTime!==undefined)captureTime=v.captureTime;if(v.rpm!==undefined)rpm=v.rpm;if(v.session)sid=v.session;report();};
+ const set=v=>{if(v.pose)pose=v.pose;if(v.sonar!==undefined)sonar=v.sonar;if(v.voltage!==undefined)voltage=v.voltage;if(v.voltageAge!==undefined)voltageAge=v.voltageAge;if(v.sonarAge!==undefined)sonarAge=v.sonarAge;if(v.enabled!==undefined)enabled=v.enabled;if(v.usb!==undefined)usb=v.usb;if(v.bumper!==undefined)bumper=v.bumper;if(v.tracking!==undefined)tracking=v.tracking;if(v.depth!==undefined)depth=v.depth;if(v.directManualSupported!==undefined)directManualSupported=v.directManualSupported;if(v.rcManualSupported!==undefined)rcManualSupported=v.rcManualSupported;if(v.rcPower80Supported!==undefined)rcPower80Supported=v.rcPower80Supported;if(v.anchoredPoseSupported!==undefined)anchoredPoseSupported=v.anchoredPoseSupported;if(v.captureTime!==undefined)captureTime=v.captureTime;if(v.rpm!==undefined)rpm=v.rpm;if(v.session)sid=v.session;report();};
  report();step(100);set({sonar:150});step(100);return{e,sent,step,set,report};
 }
 test('arm floor requires actual sonar near/far, fresh hardware and physical checks',()=>{const f=fixture();assert.equal(f.e.sonarVerified,true);assert.throws(()=>f.e.arm(id,'floor',{}));f.e.arm(id,'floor',all);assert.equal(f.e.armed,true);});
@@ -166,25 +166,26 @@ test('rear running lights and turn indicators can be disabled without disabling 
 });
 
 const rcChecks={physical:true,clearArea:true,direction:true,stop:true,loss:true};
-test('explicit supervised RC mode clears a sonar-only latch, ignores sonar and sends rc instead of floor/bench',()=>{
- const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:35});e.stop('Obstacle close — stopped.',true);
+test('Direct RC is independent of tracking and honors direction-specific sonar protection',()=>{
+ const f=fixture(),e=f.e;f.set({tracking:false,sonar:150});e.stop('Previous speed stop.',true);
  assert.throws(()=>e.startDrive(id,{...rcChecks,clearArea:false},'rc'));assert.equal(e.locked,true);
- e.startDrive(id,rcChecks,'rc');assert.equal(e.rcManual,true);assert.equal(e.locked,false);assert.equal(e.cmd.l,0);
- e.manual(id,.65,.65,1);assert.ok(e.cmd.l>0);assert.equal(f.sent.at(-1).mode,'rc');
- f.set({sonar:null});f.step(150);e.manual(id,.65,.65,2);assert.ok(e.cmd.l>0);assert.equal(e.armed,true);
- e.release(id,3);assert.equal(e.cmd.l,0);e.manual(id,-.65,-.65,4);assert.ok(e.cmd.l<0);f.step(350);assert.equal(e.cmd.l,0);
- e.stop();assert.equal(e.rcManual,false);assert.equal(f.sent.at(-1).mode,'disarmed');
+ e.startDrive(id,rcChecks,'rc');assert.ok(e.rcManual);assert.equal(e.locked,false);
+ e.manual(id,.8,.8,1);assert.ok(e.cmd.l>0);assert.equal(f.sent.at(-1).mode,'direct');
+ f.set({sonar:35});assert.equal(e.armed,false);assert.match(e.status,/Front sonar/);assert.equal(f.sent.at(-1).l,0);
+ e.startDrive(id,rcChecks,'rc');e.manual(id,-.8,.8,2);assert.ok(e.cmd.r>0);e.release(id,3);
+ f.set({sonar:null});e.manual(id,-.8,-.8,4);assert.ok(e.cmd.l<0);e.release(id,5);
+ assert.throws(()=>e.manual(id,.8,.8,6),/Front sonar unavailable/);assert.equal(e.armed,false);
 });
-test('RC never arms previous Android builds or with missing live tracking, battery, bumper, or supervision',()=>{
- for(const blocker of [{anchoredPoseSupported:false},{rcPower80Supported:false},{rcManualSupported:false},{tracking:false},{voltage:8.9},{bumper:true},{usb:false}]){
-  const f=fixture();f.set({rcManualSupported:true,...blocker});assert.throws(()=>f.e.startDrive(id,rcChecks,'rc'));assert.equal(f.e.armed,false);
+test('Direct RC requires matched Android, battery, USB and supervision',()=>{
+ for(const blocker of [{directManualSupported:false},{rcPower80Supported:false},{voltage:8.9},{bumper:true},{usb:false}]){
+  const f=fixture();f.set(blocker);assert.throws(()=>f.e.startDrive(id,rcChecks,'rc'));assert.equal(f.e.armed,false);
  }
 });
-test('RC mode stops upon bumper, USB, battery, phone control, tracking, or controller loss; sonar cannot rearm it',()=>{
- for(const blocker of [{bumper:true},{usb:false},{voltage:8.9},{enabled:false},{tracking:false},{rcManualSupported:false},{rcPower80Supported:false}]){
-  const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:35});e.startDrive(id,rcChecks,'rc');e.manual(id,.65,.65,1);f.set(blocker);f.step(100);assert.equal(e.armed,false);assert.equal(e.rcManual,false);assert.equal(e.cmd.l,0);assert.throws(()=>e.manual(id,.65,.65,2));
+test('Direct RC stops on bumper, USB, battery, phone control, capability or link/lease loss',()=>{
+ for(const blocker of [{bumper:true},{usb:false},{voltage:8.9},{enabled:false},{directManualSupported:false},{rcPower80Supported:false},{sonarAge:1000}]){
+  const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);f.set(blocker);f.step(100);assert.equal(e.armed,false);assert.equal(e.rcManual,false);assert.equal(e.cmd.l,0);assert.throws(()=>e.manual(id,.8,.8,2));
  }
- const f=fixture();f.set({rcManualSupported:true});f.e.startDrive(id,rcChecks,'rc');f.e.manual(id,.65,.65,1);f.step(1200,true,false);assert.equal(f.e.armed,false);
+ for(const [updates,heart] of [[false,true],[true,false]]){const f=fixture();f.e.startDrive(id,rcChecks,'rc');f.e.manual(id,.8,.8,1);f.step(1200,updates,heart);assert.equal(f.e.armed,false);}
 });
 test('RC mode cannot record, resume or dispatch routes even when sonar clears, and regular floor stays protected',()=>{
  const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:150});e.startDrive(id,rcChecks,'rc');assert.throws(()=>e.begin(id,'kitchen'));assert.throws(()=>e.resumeRecord(id));assert.throws(()=>e.dispatchMission(id,'kitchen',rcChecks));assert.throws(()=>e.mission(id,'kitchen'));
@@ -192,55 +193,52 @@ test('RC mode cannot record, resume or dispatch routes even when sonar clears, a
 });
 
 test('RC reaches and maintains 80% on held arrows regardless of reported encoder motion; release stops immediately',()=>{
- const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:35,rpm:[133,153]});e.startDrive(id,rcChecks,'rc');
+ const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:150,rpm:[133,153]});e.startDrive(id,rcChecks,'rc');
  assert.throws(()=>e.manual(id,.9,.9,1));
  e.manual(id,.8,.8,2);assert.ok(Math.abs(e.cmd.l-.65)<1e-9);
  for(let i=3;i<42;i++){f.step(100);e.manual(id,.8,.8,i);if(i>=4)assert.ok(Math.abs(e.cmd.l-.8)<1e-9);assert.equal(e.armed,true);}
- assert.equal(f.sent.at(-1).mode,'rc');assert.equal(f.sent.at(-1).l,.8);
+ assert.equal(f.sent.at(-1).mode,'direct');assert.equal(f.sent.at(-1).l,.8);
  e.release(id,42);assert.equal(e.cmd.l,0);assert.equal(f.sent.at(-1).l,0);
  e.manual(id,-.8,.8,43);f.step(100);e.manual(id,-.8,.8,44);f.step(100);e.manual(id,-.8,.8,45);
  assert.deepEqual(e.cmd,{l:-.8,r:.8});e.release(id,46);assert.equal(e.cmd.l,0);
 });
-test('RC reaches 80% even when encoders initially read zero, retains stall protection',()=>{
- const f=fixture(),e=f.e;f.set({rcManualSupported:true,rpm:[0,0]});e.startDrive(id,rcChecks,'rc');
- for(let i=1;i<=3;i++){e.manual(id,.8,.8,i);f.step(100);}
- assert.equal(e.cmd.l,.8);assert.ok(e.armed);
- for(let i=4;i<=25&&e.armed;i++){e.manual(id,.8,.8,i);f.step(100);}
- assert.equal(e.armed,false);assert.match(e.status,/Wheels not moving/);
+test('Physical RC12 stop trace: 0.67 m/s with RPM -1100/-1177 during turn, then tracking loss; direct command continues while held',()=>{
+ const f=fixture(),e=f.e;f.set({rpm:[-1100,-1177]});e.startDrive(id,rcChecks,'rc');
+ const t0=e.speedHistory.at(-1).t;
+ for(let i=1;i<=5;i++){e.manual(id,-.8,.8,i);f.step(100,false);f.set({captureTime:t0+i*100,pose:{x:i*.067,z:0,yaw:i*.001745}});}
+ assert.equal(e.cmd.r,.8);assert.equal(e.armed,true);assert.ok(e.poseSpeed>.65);
+ f.set({tracking:false,rpm:[0,0]});
+ for(let i=6;i<=45;i++){f.step(100);e.manual(id,-.8,.8,i);assert.equal(e.cmd.r,.8);}
+ e.release(id,46);assert.equal(e.cmd.r,0);assert.equal(e.armed,true);
 });
-test('RC caps transient speed immediately, but does not permanently reduce working power',()=>{
- const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:35,rpm:[133,153]});e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);
- for(let i=2;i<=5;i++){f.step(100);e.manual(id,.8,.8,i);}
- assert.equal(e.cmd.l,.8);
- f.set({pose:{x:.045,z:0,yaw:0}});f.step(50);assert.equal(e.cmd.l,0);assert.equal(e.armed,true);
- for(let i=6;i<18;i++){f.step(100);e.manual(id,.8,.8,i);}
- assert.equal(e.cmd.l,.8);assert.equal(e.armed,true);
- e.release(id,18);assert.equal(e.cmd.l,0);
-});
-test('RC confirmed physical overspeed remains a latched stop at 80% command',()=>{
- const f=fixture(),e=f.e;f.set({rcManualSupported:true,rpm:[133,153]});e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);
- for(let i=2;i<=12&&e.armed;i++){f.step(50);f.set({pose:{x:(i-1)*.08,z:0,yaw:0}});f.step(50);if(e.armed)e.manual(id,.8,.8,i);}
- assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.equal(e.locked,true);assert.match(e.status,/Measured speed exceeded/);
+test('Physical RC12 1.09 m/s with zero RPM, invalid samples and position jump do not cut direct manual; map invalidates',()=>{
+ const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');const t0=e.speedHistory.at(-1).t;
+ for(let i=1;i<=5;i++){e.manual(id,.8,.8,i);f.step(100,false);f.set({captureTime:t0+i*100,pose:{x:i*.109,z:0,yaw:0}});}
+ assert.ok(e.armed);assert.equal(e.cmd.l,.8);assert.ok(e.poseSpeed>1);
+ e.routes.kitchen={session,points:[{x:0,z:0,yaw:0},{x:.7,z:0,yaw:0}]};
+ f.set({captureTime:t0+600,pose:{x:1.2,z:0,yaw:0}});assert.equal(e.armed,true);assert.equal(e.cmd.l,.8);assert.deepEqual(e.routes,{});
+ f.set({captureTime:t0+400});assert.equal(e.armed,true);assert.equal(e.cmd.l,.8);
+ f.set({bumper:true});assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
 });
 test('RC status distinguishes expired hold input from sensor governor without extending the deadman deadline',()=>{
  const f=fixture(),e=f.e;f.set({rcManualSupported:true});e.startDrive(id,rcChecks,'rc');e.manual(id,.65,.65,1);f.step(350);assert.equal(e.cmd.l,0);assert.match(e.speedGovernor,/input expired/);assert.ok(e.armed);
 });
 test('bursty Wi-Fi delivery uses phone capture intervals rather than arrival gaps',()=>{
  const f=fixture(),e=f.e;f.set({rcManualSupported:true,rpm:[150,150]});
- const t0=e.speedHistory.at(-1).t;e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);
+ const t0=e.speedHistory.at(-1).t;e.arm(id,'floor',all);e.manual(id,.65,.65,1);
  // 4 cm of real motion per 100 ms is 0.4 m/s, even if packets arrive 10 ms apart.
- for(let i=1;i<=7;i++){f.step(10);f.set({captureTime:t0+i*100,pose:{x:i*.04,z:0,yaw:0}});assert.ok(e.armed);assert.ok(Math.abs(e.poseSpeed-.4)<1e-8||e.poseSpeed<.4);e.manual(id,.8,.8,i+1);}
+ for(let i=1;i<=7;i++){f.step(10);f.set({captureTime:t0+i*100,pose:{x:i*.04,z:0,yaw:0}});assert.ok(e.armed);assert.ok(Math.abs(e.poseSpeed-.4)<1e-8||e.poseSpeed<.4);e.manual(id,.65,.65,i+1);}
  assert.equal(e.lastMotionStop,null);
  e.release(id,9);assert.equal(e.cmd.l,0);
 });
 test('anchored real sustained overspeed is still stopped and evidence survives subsequent stationary samples',()=>{
- const f=fixture(),e=f.e;f.set({rcManualSupported:true,rpm:[215,220]});const t0=e.speedHistory.at(-1).t;e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);
- for(let i=1;e.armed&&i<9;i++){f.step(10);f.set({captureTime:t0+i*100,pose:{x:i*.09,z:0,yaw:i*.1}});if(e.armed)e.manual(id,.8,.8,i+1);}
+ const f=fixture(),e=f.e;f.set({rcManualSupported:true,rpm:[215,220]});const t0=e.speedHistory.at(-1).t;e.arm(id,'floor',all);e.manual(id,.65,.65,1);
+ for(let i=1;e.armed&&i<9;i++){f.step(10);f.set({captureTime:t0+i*100,pose:{x:i*.09,z:0,yaw:i*.1}});if(e.armed)e.manual(id,.65,.65,i+1);}
  assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.equal(e.lastMotionStop.reason,'overspeed');assert.ok(e.lastMotionStop.speed>.65);assert.ok(e.lastMotionStop.angular>0);assert.ok(e.lastMotionStop.anchored);
  const captured={...e.lastMotionStop};f.step(100);assert.deepEqual(e.lastMotionStop,captured);assert.equal(e.state().lastMotionStop.reason,'overspeed');
 });
 test('a position jump still invalidates routes and preserves actual triggering camera displacement',()=>{
- const f=fixture(),e=f.e;f.set({rcManualSupported:true,rpm:[100,100]});const t0=e.speedHistory.at(-1).t;e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);
+ const f=fixture(),e=f.e;f.set({rcManualSupported:true,rpm:[100,100]});const t0=e.speedHistory.at(-1).t;e.arm(id,'floor',all);e.manual(id,.65,.65,1);
  f.set({captureTime:t0+100,pose:{x:.5,z:0,yaw:.2}});assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
  assert.equal(e.lastMotionStop.reason,'position-jump');assert.equal(e.lastMotionStop.delta,.5);assert.equal(e.lastMotionStop.seconds,.1);
 });

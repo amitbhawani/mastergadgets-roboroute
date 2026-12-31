@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.13 — direct RC control separate from navigation
+- Follow upstream OpenBot's direct left/right USB motor control and independent heartbeat architecture.
+- Direct RC uses a distinct phone capability and wire mode. It does not use ARCore speed, RPM-based speed estimates, position jumps or camera tracking as motor gates. Protected route driving retains those spatial guards.
+- Retain the 80% maximum demand, short ramp, release-to-stop, controller/network/USB/firmware watchdogs, bumper and battery checks. Fresh front sonar is required for forward movement; stop below 45 cm. Turns and reverse need direct operator supervision.
+- Preserve phone stop reasons in hardware telemetry. Matched Android and Mac required; hardware acceptance remains pending.
+
 ## 2.0.0-rc.12 — anchored camera motion and stop diagnostics
 
 - Live RC11 inspection confirmed a speed latch and a separate position jump. ARCore world coordinates can change between frames; use one tracked anchor for camera pose, floor height and depth point coordinates. Correct time intervals using Android monotonic capture timestamps, not packet-arrival times.

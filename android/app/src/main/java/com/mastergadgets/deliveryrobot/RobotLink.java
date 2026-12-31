@@ -18,7 +18,7 @@ final class RobotLink {
  final OkHttpClient client=new OkHttpClient.Builder().pingInterval(1,TimeUnit.SECONDS).build();
  private volatile UsbSerialPort port;
  private volatile WebSocket ws;
- private volatile String connectedUrl="";
+ private volatile String connectedUrl="",stopReason="";
  private volatile long bumperEvents=0;
  private volatile boolean socketReady=false,enabled=false,active=false;
  private volatile long rx=0,lastSeq=-1,sonarAt=0,voltageAt=0,sonarSeq=0,voltageSample=0,rpmAt=0;
@@ -64,7 +64,7 @@ final class RobotLink {
  void depthState(String state){depthState=state;}
  boolean previewRequested(){return previewRequested;}
  void sceneLuma(int value,long at){sceneLuma=value;sceneAt=at;}
- void trackingLost(){pose=null;depth=null;if(command.moving()&&!command.mode.equals("bench"))stop("Tracking lost.");}
+ void trackingLost(){pose=null;depth=null;if(command.moving()&&!command.mode.equals("bench")&&!command.mode.equals("direct"))stop("Tracking lost.");}
  public void serial(UsbSerialPort p){
   stop("USB changed; control disabled.");synchronized(writeLock){port=p;}board="";parts=Collections.emptySet();sonarAt=voltageAt=0;sonar=voltage=Double.NaN;rpmL=rpmR=Double.NaN;rpmAt=0;bumper=false;lastProbe=0;
   synchronized(serialBuffer){serialBuffer.setLength(0);}
@@ -108,8 +108,8 @@ final class RobotLink {
  private synchronized void receive(String text){
   try{
    JSONObject j=new JSONObject(text);if(!"command".equals(j.optString("type")))return;long n=j.getLong("seq");if(n<=lastSeq)return;
-   String mode=j.getString("mode");if(!Arrays.asList("disarmed","bench","floor","auto","rc").contains(mode))throw new JSONException("Mode");
-   double cap=(mode.equals("bench")||mode.equals("rc"))?.8:.65,l=bounded(j,"l",-cap,cap),r=bounded(j,"r",-cap,cap);
+   String mode=j.getString("mode");if(!Arrays.asList("disarmed","bench","floor","auto","rc","direct").contains(mode))throw new JSONException("Mode");
+   double cap=(mode.equals("bench")||mode.equals("rc")||mode.equals("direct"))?.8:.65,l=bounded(j,"l",-cap,cap),r=bounded(j,"r",-cap,cap);
    if(mode.equals("disarmed")&&(l!=0||r!=0))throw new JSONException("Disarmed motion");
    int i=j.getInt("indicator");if(i<-1||i>1)throw new JSONException("Indicator");
    String status=j.getString("status");if(!Arrays.asList("idle","stop","ready","record","mission","blocked").contains(status))throw new JSONException("Status");
@@ -126,15 +126,15 @@ final class RobotLink {
  boolean readyForPrepare(){return active&&socketReady&&port!=null&&board.equals("RTR_520")&&now()-rx<=500&&command.mode.equals("disarmed")&&!command.moving();}
  synchronized boolean enable(){
   if(!active||!socketReady||port==null||!board.equals("RTR_520")||now()-rx>500||!command.mode.equals("disarmed")||command.moving()){ui.status("Stop on Mac, then connect Mac and RTR-520 USB first.");return false;}
-  bumper=false;enabled=true;command=Command.ZERO;ui.status("Remote control enabled, motors disarmed.");return true;
+  bumper=false;enabled=true;stopReason="";command=Command.ZERO;ui.status("Remote control enabled, motors disarmed.");return true;
  }
  synchronized void stop(String reason){
-  enabled=false;command=Command.ZERO;ui.status(reason);
+  enabled=false;command=Command.ZERO;stopReason=reason;ui.status(reason);
   try{io.execute(()->{write("c0,0\n");wasMoving=false;});}catch(RejectedExecutionException ignored){}
  }
  private void write(String s){synchronized(writeLock){
   UsbSerialPort p=port;if(p==null)return;
-  try{p.write(s.getBytes(StandardCharsets.US_ASCII),100);}catch(Exception e){if(port==p){port=null;enabled=false;board="";command=Command.ZERO;ui.status("USB write failed. Cut physical power if necessary.");}}
+  try{p.write(s.getBytes(StandardCharsets.US_ASCII),100);}catch(Exception e){if(port==p){port=null;enabled=false;board="";command=Command.ZERO;stopReason="USB write failed. Cut physical power if necessary.";ui.status(stopReason);}}
  }}
  private void loopSafe(){try{loop();}catch(Throwable e){stop("Actuator watchdog failure — stopped.");}}
  private void loop(){
@@ -144,8 +144,16 @@ final class RobotLink {
    
   }
   Command c=command;boolean safe=active&&enabled&&socketReady&&port!=null&&board.equals("RTR_520")&&!bumper&&t-rx<=500;
-  if(!safe&&enabled){enabled=false;command=Command.ZERO;ui.status("Control watchdog stopped. Re-enable after reconnecting.");}
-  if(safe&&c.moving()&&!c.mode.equals("bench")){
+  if(!safe&&enabled){enabled=false;command=Command.ZERO;stopReason="Control watchdog stopped. Re-enable after reconnecting.";ui.status(stopReason);}
+  if(safe&&c.moving()&&c.mode.equals("direct")){
+   String problem=null;
+   if(!parts.contains("v")||t-voltageAt>1500||!(voltage>low+.15))problem="Low or stale battery reading.";
+   else if(!parts.contains("b"))problem="Bumper feature unavailable.";
+   else if(ui.battery()>=0&&ui.battery()<=5)problem="Phone battery low.";
+   else if(c.l+c.r>0&&(!parts.contains("s")||t-sonarAt>550||!(sonar>=45)))problem="Front sonar close or unavailable — stopped.";
+   if(problem!=null){stop(problem);safe=false;}
+  }
+  if(safe&&c.moving()&&!c.mode.equals("bench")&&!c.mode.equals("direct")){
    PoseSample a=pose;DepthSample d=depth;
    boolean floor=parts.contains("v")&&t-voltageAt<=1500&&voltage>low+.15&&a!=null&&t-a.time<=700;
    if(c.mode.equals("rc"))floor=floor&&parts.contains("b"); // supervised RC only; sonar keeps reporting, but is advisory
@@ -174,7 +182,7 @@ final class RobotLink {
    long sampleSonarAt=sonarAt,sampleVoltageAt=voltageAt,sampleRpmAt=rpmAt;double sampleSonar=sonar,sampleVoltage=voltage;long sampleNow=now();JSONObject j=new JSONObject();j.put("type","telemetry").put("session",session).put("seq",++telemetrySeq).put("usb",port!=null).put("enabled",enabled).put("board",board).put("parts",new JSONArray(parts)).put("bumper",bumper).put("sonarAge",sampleNow-sampleSonarAt).put("sonarSample",sonarSeq).put("voltageAge",sampleNow-sampleVoltageAt).put("low",low);
    if(Double.isFinite(sampleSonar))j.put("sonar",sampleSonar);if(Double.isFinite(sampleVoltage))j.put("voltage",sampleVoltage);
    if(Double.isFinite(rpmL)&&Double.isFinite(rpmR))j.put("rpm",new JSONArray().put(rpmL).put(rpmR)).put("rpmAge",sampleNow-sampleRpmAt);
-   PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("rcManualSupported",true).put("rcPower80Supported",true).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
+   PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("stopReason",stopReason).put("directManualSupported",true).put("rcManualSupported",true).put("rcPower80Supported",true).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
    if(p!=null)j.put("pose",new JSONObject().put("x",p.x).put("z",p.z).put("yaw",p.yaw)).put("poseAge",Math.max(0,sampleNow-p.time)).put("poseCaptureMs",p.time);
    DepthSample d=depth;if(d!=null&&d.id!=lastDepthSent&&t-d.time<1600){j.put("depthId",d.id).put("depthAge",Math.max(0,t-d.time)).put("points",d.points);lastDepthSent=d.id;}
    int b=ui.battery();if(b>=0&&b<=100)j.put("phoneBattery",b);
