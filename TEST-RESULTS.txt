@@ -1,2 +1,2 @@
-RoboRoute 2.0.0-rc.13 — 2026-12-31
-Regression reproductions use the reported RC12 0.67 and 1.09 m/s camera traces, missing tracking and conflicting RPM readings. Direct RC and protected navigation tested separately in software. Physical continuous drive, braking, sensor behavior and autonomous delivery remain unverified. Android build/signature verification performed by the release workflow.
+RoboRoute 2.0.0-rc.14 — 2026-12-31
+User confirmed RC13 physical straight, reverse and pivot operation after moving the cable away from the front sonar. RC14 changes Mac input composition and direct forward stop threshold only. Tested keyboard chords, on-screen diagonal and multi-touch controls, opposing keys, release, 100 cm forward-curve inhibition, fresh command requirement, reverse/pivot and previously protected modes in software. Physical curved steering and stopping distance remain unverified. RC13 Android APK retained.

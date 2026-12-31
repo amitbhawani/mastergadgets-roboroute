@@ -4,7 +4,7 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current prerelease: v2.0.0-rc.13 — direct RC motor control.** The previous manual mode stopped on camera-estimated speed and loss of tracking. The new matched Android and Mac use independent direct USB motor commands, capped at 80% demand (not a verified ground speed), with release-to-stop, front sonar, battery, bumper and independent connection watchdogs. Protected route driving retains camera speed and tracking interlocks. Physical acceptance remains pending. See the [upstream control audit](docs/UPSTREAM-CONTROL-AUDIT.md).
+**Current prerelease: v2.0.0-rc.14 — combined racing-style steering (Mac only).** Keep the working RC13 Android APK. Hold forward/reverse with left/right to drive a curve, or use the diagonal on-screen buttons. Straight and pivot commands retain their existing cap; full RC curves request 65% inner and 80% outer motor power. Direct RC now commands zero at or below 100 cm in front, including forward curves, and requires a fresh input to resume; the phone still independently stops at 45 cm. Real-world braking remains unverified. Protected route driving retains its own existing safeguards. See the [upstream control audit](docs/UPSTREAM-CONTROL-AUDIT.md).
 
 ## What it implements
 
@@ -65,4 +65,4 @@ If this project is useful, consider starring it, opening an issue with your hard
 
 RoboRoute's original source is available under the [MIT license](LICENSE); dependencies remain subject to their own licenses and terms.
 
-Direct RC manual mode requires fresh front sonar for forward motion and stops below 45 cm. It does not provide turn/reverse collision avoidance or a measured speed limit. Operate unloaded, directly in sight, adult at physical power switch, no children, pets, stairs or obstacles nearby; hold an arrow to move and release to stop. It does not permit route teaching or automatic delivery. Protected driving remains sonar-interlocked.
+Direct RC manual mode requires fresh front sonar for forward motion and the Mac commands zero at or below 100 cm (phone backup: 45 cm). It does not provide turn/reverse collision avoidance or a measured speed limit. Operate unloaded, directly in sight, adult at physical power switch, no children, pets, stairs or obstacles nearby; hold an arrow to move and release to stop. It does not permit route teaching or automatic delivery. Protected driving remains sonar-interlocked.

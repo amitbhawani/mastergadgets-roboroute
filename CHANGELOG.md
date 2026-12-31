@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.14 — combined steering and 100 cm forward stop
+- Mac-only update. RC13 Android and firmware unchanged.
+- Hold forward/reverse plus left/right concurrently; mix the two motor demands for curved motion. Single direction still drives straight or pivots; diagonal pad buttons also work with one pointer. Opposing inputs neutralize. Final release, pointer cancellation, blur and controller-loss stops remain.
+- Direct RC forward travel (including arcs) stops at or below 100 cm, with reverse/pivot available to the supervising operator without clearing a normal obstacle stop. Require fresh input to restart forward; stale sonar still latches a stop. RC13 phone independently protects forward at 45 cm.
+- This is a motor-command threshold, not a guarantee of 100 cm final clearance. Verify physical turning and stopping on the actual robot.
+
 ## 2.0.0-rc.13 — direct RC control separate from navigation
 - Follow upstream OpenBot's direct left/right USB motor control and independent heartbeat architecture.
 - Direct RC uses a distinct phone capability and wire mode. It does not use ARCore speed, RPM-based speed estimates, position jumps or camera tracking as motor gates. Protected route driving retains those spatial guards.

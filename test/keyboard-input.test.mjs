@@ -6,7 +6,7 @@ import {webcrypto} from 'node:crypto';
 const source=fs.readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
 function harness(){
  const element=(direction)=>({dataset:direction?{dir:direction}:{},disabled:false,open:false,listeners:{},classList:{add(){},remove(){}},addEventListener(k,f){this.listeners[k]=f;},setPointerCapture(){}});
- const buttons=Object.fromEntries(['up','down','left','right'].map(k=>[k,element(k)])),els={},listeners={},windowListeners={},requests=[],intervals=new Map();let nextInterval=0;
+ const buttons=Object.fromEntries(['up','down','left','right','upLeft','upRight','downLeft','downRight'].map(k=>[k,element(k)])),els={},listeners={},windowListeners={},requests=[],intervals=new Map();let nextInterval=0;
  const doc={hidden:false,getElementById(k){return els[k]??=element();},querySelectorAll(q){return q.startsWith('[data-dir]')?Object.values(buttons):[]},querySelector(q){return buttons[q.match(/data-dir="(.*?)"/)?.[1]]},addEventListener(k,f){listeners[k]=f}};
  const context=vm.createContext({crypto:webcrypto,document:doc,window:{addEventListener(k,f){windowListeners[k]=f}},fetch(url,opts){if(!opts?.body)return new Promise(()=>{});requests.push(JSON.parse(opts.body));return Promise.resolve({ok:true,json:async()=>({ok:true})});},setInterval(f){const i=++nextInterval;intervals.set(i,f);return i;},clearInterval(i){intervals.delete(i);},clearTimeout(){},setTimeout(){},console});
  vm.runInContext(source,context);vm.runInContext('s={owner:id,armed:true,bench:false,mode:"idle",locked:false}',context);
@@ -29,9 +29,39 @@ test('four arrows use the same motion commands as on-screen controls',async()=>{
  h.key('keydown',key);await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[l,r]);h.key('keyup',key);await h.flush();
  }
 });
-test('unrelated key and pointer release cannot stop or replace held arrow; blur stops',async()=>{
- const h=harness();h.key('keydown','ArrowLeft');await h.flush();h.key('keydown','ArrowUp');h.key('keyup','ArrowUp');h.buttons.up.listeners.pointerup({pointerId:1});assert.equal(h.requests.length,1);
+test('held forward plus steering changes both motors without dropping throttle; releasing steering restores straight',async()=>{
+ const h=harness();vm.runInContext('s.rcManual=true',h.context);
+ h.key('keydown','ArrowUp');await h.flush();
+ h.key('keydown','ArrowLeft');await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[.65,.8]);
+ for(const f of h.intervals.values())f();await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[.65,.8]);
+ h.key('keyup','ArrowLeft');await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[.8,.8]);
+ h.key('keydown','ArrowRight');await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[.8,.65]);
+ h.key('keyup','ArrowRight');await h.flush();h.key('keyup','ArrowUp');await h.flush();
+ assert.equal(h.requests.at(-1).action,'release');assert.equal(h.intervals.size,0);
+});
+test('reverse curves, diagonal pointer controls, keyboard plus touch, and blur stop',async()=>{
+ const h=harness();vm.runInContext('s.rcManual=true',h.context);
+ h.key('keydown','ArrowDown');await h.flush();h.buttons.left.onpointerdown({button:0,pointerId:1,preventDefault(){}});await h.flush();
+ assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[-.65,-.8]);
+ h.buttons.right.listeners.pointerup({pointerId:99});assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[-.65,-.8]);
+ h.buttons.left.listeners.pointerup({pointerId:1});await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[-.8,-.8]);
+ h.key('keyup','ArrowDown');await h.flush();h.buttons.upRight.onpointerdown({button:0,pointerId:2,preventDefault(){}});await h.flush();
+ assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[.8,.65]);
  h.windowListeners.blur();assert.equal(h.requests.at(-1).action,'release');assert.equal(h.intervals.size,0);
+});
+test('opposing keys command zero and do not replace the throttle with a pivot',async()=>{
+ const h=harness();h.key('keydown','ArrowUp');await h.flush();h.key('keydown','ArrowDown');await h.flush();
+ assert.equal(h.requests.at(-1).action,'release');assert.equal(h.intervals.size,0);
+ h.key('keydown','ArrowLeft');await h.flush();assert.equal(h.requests.at(-1).action,'release');
+ h.key('keyup','ArrowDown');await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[.65*.8125,.65]);
+ h.key('keyup','ArrowLeft');await h.flush();h.key('keyup','ArrowUp');await h.flush();assert.equal(h.requests.at(-1).action,'release');
+});
+test('multi-touch steering retains throttle when the steering finger is released; cancel stops everything',async()=>{
+ const h=harness();vm.runInContext('s.rcManual=true',h.context);
+ h.buttons.up.onpointerdown({button:0,pointerId:1,preventDefault(){}});await h.flush();
+ h.buttons.left.onpointerdown({button:0,pointerId:2,preventDefault(){}});await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[.65,.8]);
+ h.buttons.left.listeners.pointerup({pointerId:2});await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[.8,.8]);
+ h.buttons.up.listeners.pointercancel({pointerId:1});await h.flush();assert.equal(h.requests.at(-1).action,'release');assert.equal(h.intervals.size,0);
 });
 test('no keyboard motion while editing, hidden, disabled or setup dialog is open',()=>{
  const h=harness();h.key('keydown','ArrowUp',{target:{closest:()=>true}});h.doc.hidden=true;h.key('keydown','ArrowUp');h.doc.hidden=false;h.buttons.up.disabled=true;h.key('keydown','ArrowUp');h.buttons.up.disabled=false;h.els.setup.open=true;h.key('keydown','ArrowUp');assert.equal(h.requests.length,0);

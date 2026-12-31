@@ -171,8 +171,8 @@ test('Direct RC is independent of tracking and honors direction-specific sonar p
  assert.throws(()=>e.startDrive(id,{...rcChecks,clearArea:false},'rc'));assert.equal(e.locked,true);
  e.startDrive(id,rcChecks,'rc');assert.ok(e.rcManual);assert.equal(e.locked,false);
  e.manual(id,.8,.8,1);assert.ok(e.cmd.l>0);assert.equal(f.sent.at(-1).mode,'direct');
- f.set({sonar:35});assert.equal(e.armed,false);assert.match(e.status,/Front sonar/);assert.equal(f.sent.at(-1).l,0);
- e.startDrive(id,rcChecks,'rc');e.manual(id,-.8,.8,2);assert.ok(e.cmd.r>0);e.release(id,3);
+ f.set({sonar:100});assert.equal(e.armed,true);assert.match(e.status,/Front sonar/);assert.equal(f.sent.at(-1).l,0);
+ e.manual(id,-.8,.8,2);assert.ok(e.cmd.r>0);e.release(id,3);
  f.set({sonar:null});e.manual(id,-.8,-.8,4);assert.ok(e.cmd.l<0);e.release(id,5);
  assert.throws(()=>e.manual(id,.8,.8,6),/Front sonar unavailable/);assert.equal(e.armed,false);
 });
@@ -241,4 +241,16 @@ test('a position jump still invalidates routes and preserves actual triggering c
  const f=fixture(),e=f.e;f.set({rcManualSupported:true,rpm:[100,100]});const t0=e.speedHistory.at(-1).t;e.arm(id,'floor',all);e.manual(id,.65,.65,1);
  f.set({captureTime:t0+100,pose:{x:.5,z:0,yaw:.2}});assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
  assert.equal(e.lastMotionStop.reason,'position-jump');assert.equal(e.lastMotionStop.delta,.5);assert.equal(e.lastMotionStop.seconds,.1);
+});
+
+test('Direct RC 100cm cutoff stops forward curves, requires a fresh release before driving again, and permits reverse',()=>{
+ const f=fixture(),e=f.e;f.set({sonar:150});e.startDrive(id,rcChecks,'rc');
+ e.manual(id,.65,.8,1);f.step(100);e.manual(id,.65,.8,2);f.step(100);e.manual(id,.65,.8,3);
+ assert.deepEqual(e.cmd,{l:.65,r:.8});
+ f.set({sonar:101});assert.equal(e.cmd.r,.8);
+ f.set({sonar:100});assert.deepEqual(e.cmd,{l:0,r:0});assert.equal(e.armed,true);
+ f.set({sonar:150});assert.throws(()=>e.manual(id,.65,.8,4),/release the arrows/);assert.equal(e.cmd.r,0);
+ e.release(id,5);e.manual(id,.65,.8,6);assert.ok(e.cmd.r>0);
+ f.set({sonar:99});assert.deepEqual(e.cmd,{l:0,r:0});assert.throws(()=>e.manual(id,.8,.65,7),/100 cm/);
+ e.manual(id,-.65,-.8,8);assert.ok(e.cmd.l<0&&e.cmd.r<0);e.release(id,9);
 });
