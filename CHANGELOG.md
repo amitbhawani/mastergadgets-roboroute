@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.8 — Mac-only drive stability
+
+- Live RC7 evidence: sonar 46 cm commanded 2% PWM; repeated stop on 0.65 m/s raw pose speed. Now stop cleanly at unusably low sonar cap, ramp output from 30% with time-gated adjustments, and immediately output zero for above-limit raw speed while requiring window-confirmed motion to latch. No higher motor or sustained speed limit.
+- Rear running lights and automatic turn indicators can be disabled; brake and hardware safety status remain. Existing RC7 Android unchanged.
+- 48 automated tests passed, including transient and sustained speed, sonar stop, and accessory commands. Physical continuous drive and autonomous depth remain unverified.
+
 ## 2.0.0-rc.7 — integrated hardware and route experience
 
 - One-tap delivery when an adult has commissioned the current connection, route start is matched, and live tracking/depth/sonar are healthy. Safety stop still requires deliberate restart.

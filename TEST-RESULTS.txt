@@ -1,3 +1,2 @@
-RoboRoute 2.0.0-rc.7 — 2026-12-31
-46 Node tests passed locally: RC6 regressions plus paused route continuity, commissioning scope, wheel/pose jam check, preview/brake commands, regulated autonomous start and one-tap dispatch.
-No increase in existing motor or overspeed limits. Live RC5 stopped on speed and bumper; physical RC6/RC7 continuous driving and navigation remain unverified. RC7 Android build/signature verification is handled by GitHub Actions.
+RoboRoute 2.0.0-rc.8 — 2026-12-31
+48 Node tests passed locally. Tests cover live mock WebSocket/HTTP, sustained hold, sonar 46 cm clean zero and 44 cm stop, transient above-limit pose sample immediate zero without a latch, sustained overspeed latch, lights and brake preservation, prior safety and mapping regressions. Mac-only; RC7 APK unchanged. Physical continuous drive and autonomous depth remain unverified.

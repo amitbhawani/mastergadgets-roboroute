@@ -2,12 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
-out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC7.zip}"
+out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC8.zip}"
 mkdir -p "$(dirname "$out")"
 out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-name=RoboRoute-Mac-Update-v2.0-RC7
+name=RoboRoute-Mac-Update-v2.0-RC8
 dir="$work/$name"
 mkdir -p "$dir/payload"
 cp -p scripts/Update-and-Start.command "$dir/"

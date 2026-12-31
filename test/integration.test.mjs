@@ -23,7 +23,7 @@ test('real localhost HTTP + WebSocket mock Android: authorization, live motor ou
  const report=()=>ws.send(JSON.stringify({type:'telemetry',session:'1'.repeat(32),seq:++seq,usb:true,enabled:true,board:'RTR_520',parts:['v','s','i','b','wf','wb','lf','lb','ls'],sonar,sonarAge:0,sonarSample:seq,voltage:12,voltageAge:0,low:9,tracking:true,pose:{x:0,z:0,yaw:0},poseAge:0,depthSupported:true,depthId:seq,depthAge:0,points:Array.from({length:40},(_,i)=>[i*.15,0,'floor']),phoneBattery:80,bumper:false}));
  report();await wait(async()=>(await state()).nearSeen);sonar=150;report();await wait(async()=>(await state()).sonarVerified);
  const telemetry=setInterval(report,100);t.after(()=>clearInterval(telemetry));
- await act('heartbeat');await act('arm',{mode:'floor',checks});await act('manual',{l:.65,r:.65,seq:1});await wait(()=>received.some(x=>x.l===.40&&x.mode==='floor'));await act('release',{seq:2});await wait(()=>received.at(-1)?.l===0);
+ await act('heartbeat');await act('arm',{mode:'floor',checks});await act('manual',{l:.65,r:.65,seq:1});await wait(()=>received.some(x=>Math.abs(x.l-.30)<1e-9&&x.mode==='floor'));await act('release',{seq:2});await wait(()=>received.at(-1)?.l===0);
  await act('claim',{id:'b'.repeat(32)},400);
  await act('release-owner');await act('claim',{id:'b'.repeat(32)});assert.equal((await state()).armed,false);
  await act('arm',{id:'b'.repeat(32),mode:'floor',checks});await act('manual',{id:'b'.repeat(32),l:.65,r:.65,seq:1});

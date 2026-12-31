@@ -86,32 +86,39 @@ test('floor-braking pulse demands one metre clearance and stops on obstacle or l
  }
 });
 
-test('held manual floor input ramps gradually and slows before existing hard overspeed cutoff',()=>{
+test('held manual floor input ramps gradually and decelerates without compounding on each sensor report',()=>{
  const f=fixture(),e=f.e;e.arm(id,'floor',all);
- e.manual(id,.65,.65,1);assert.equal(e.cmd.l,.40);
- f.step(100);e.manual(id,.65,.65,2);assert.ok(e.cmd.l>.4&&e.cmd.l<.65);
- f.step(100);e.manual(id,.65,.65,3);assert.ok(e.cmd.l>.46&&e.cmd.l<.65);
- const before=e.cmd.l;f.set({pose:{x:.045,z:0,yaw:0}}); // same timestamp; next measured movement below cutoff
- f.step(100);f.set({pose:{x:.085,z:0,yaw:0}});
- // A 400ms/s measured speed is soft-throttled, never increased.
- e.poseSpeed=.40;e.manual(id,.65,.65,4);assert.ok(e.cmd.l<before);assert.equal(e.armed,true);
- f.step(100);e.poseSpeed=.70; // read from real pose in the next test
- e.release(id,5);assert.equal(e.cmd.l,0);assert.equal(e.manualDemand.l,0);
+ e.manual(id,.65,.65,1);assert.ok(Math.abs(e.cmd.l-.30)<1e-9);
+ f.step(150);e.manual(id,.65,.65,2);assert.ok(e.cmd.l>.30&&e.cmd.l<.65);
+ f.step(150);e.manual(id,.65,.65,3);assert.ok(e.cmd.l>.345&&e.cmd.l<.65);
+ const before=e.cmd.l;
+ f.step(150);e.poseSpeed=.40;e.manual(id,.65,.65,4);assert.ok(e.cmd.l<before);assert.equal(e.armed,true);
+ const reduced=e.cmd.l;e.manual(id,.65,.65,5);assert.equal(e.cmd.l,reduced);
+ e.release(id,6);assert.equal(e.cmd.l,0);assert.equal(e.manualDemand.l,0);
 });
-test('hard speed limit remains active; stale held key cannot re-enable movement',()=>{
+test('a single short-window AR speed spike immediately outputs zero but does not latch or replay released input',()=>{
  const f=fixture(),e=f.e;e.arm(id,'floor',all);e.manual(id,.65,.65,1);
- // Advance the pose clock in controlled steps then inject a valid, too-fast sample.
- f.step(50);e.pose={x:-.05,z:0,yaw:0};e.poseAt-=50;f.report();
+ f.set({pose:{x:.045,z:0,yaw:0}});f.step(50);
+ assert.equal(e.cmd.l,0);assert.equal(e.armed,true);assert.equal(e.locked,false);
+ e.manual(id,.65,.65,2);assert.equal(e.cmd.l,0);
+ e.release(id,3);f.step(500);assert.equal(e.cmd.l,0);
+ e.manual(id,.65,.65,4);assert.ok(e.cmd.l>0);
+});
+test('confirmed sustained speed above 0.65 m/s latches and held key cannot restart it',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);e.manual(id,.65,.65,1);
+ for(let i=1;i<=7&&e.armed;i++){f.set({pose:{x:i*.05,z:0,yaw:0}});f.step(50);if(e.armed)e.manual(id,.65,.65,i+1);}
  assert.equal(e.armed,false);assert.equal(e.locked,true);assert.equal(e.cmd.l,0);
- assert.match(e.status,/Measured speed exceeded/);assert.throws(()=>e.manual(id,.65,.65,2),/Measured speed exceeded/);
+ assert.match(e.status,/Measured speed exceeded/);assert.throws(()=>e.manual(id,.65,.65,10),/Measured speed exceeded/);
 });
-test('progressive front sonar limit slows held input before the hard stop; no restart after stop',()=>{
+test('front sonar at 46 cm gives a meaningful zero, not 2% motor output; 44 cm still latches',()=>{
  const f=fixture(),e=f.e;e.arm(id,'floor',all);e.manual(id,.65,.65,1);
- f.step(100);e.manual(id,.65,.65,2);const open=e.cmd.l;
+ for(let i=0;i<5;i++){f.step(150);e.manual(id,.65,.65,i+2);}
+ const open=e.cmd.l;
  f.set({sonar:65});assert.ok(e.cmd.l<open);const slow=e.cmd.l;
- f.step(100);e.manual(id,.65,.65,3);assert.ok(e.cmd.l<=slow+1e-9);assert.equal(e.armed,true);
+ f.step(150);e.manual(id,.65,.65,8);assert.ok(e.cmd.l<=slow+1e-9);assert.equal(e.armed,true);
+ f.set({sonar:46});e.manual(id,.65,.65,9);assert.equal(e.cmd.l,0);assert.match(e.speedGovernor,/Obstacle too close/);
  f.set({sonar:44});assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
- f.set({sonar:150});assert.throws(()=>e.manual(id,.65,.65,4));assert.equal(e.cmd.l,0);
+ f.set({sonar:150});assert.throws(()=>e.manual(id,.65,.65,10));assert.equal(e.cmd.l,0);
 });
 test('stop preserves route draft and rearm requires explicit resume from same tracked position',()=>{
  const f=fixture(),e=f.e,verified={...all,clearArea:true};e.startDrive(id,verified);e.begin(id,'kitchen');f.step(100);f.set({pose:{x:.12,z:0,yaw:0}});f.step(100);
@@ -130,7 +137,7 @@ test('commissioning remembers confirmed checks only for current hardware link an
  e.startDrive(id,{physical:true,clearArea:true});assert.equal(e.armed,true);f.set({usb:false});assert.equal(e.commissioned,false);assert.equal(e.armed,false);
 });
 test('sustained strong command with zero wheel RPM and no tracked progress is stopped',()=>{
- const f=fixture(),e=f.e;e.arm(id,'floor',all);for(let i=1;i<=25&&e.armed;i++){e.manual(id,.65,.65,i);f.step(100);}
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);for(let i=1;i<=45&&e.armed;i++){e.manual(id,.65,.65,i);f.step(100);}
  assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.match(e.status,/Wheels not moving/);
 });
 test('phone preview toggle leaves motion and tracking interlocks intact; rear lights brighten on release',()=>{
@@ -149,4 +156,11 @@ test('one-tap delivery is allowed only after commissioning, at route start, clea
  const checks={physical:true,clearArea:true};assert.throws(()=>e.dispatchMission(id,'kitchen',{physical:false,clearArea:true}));assert.equal(e.armed,false);
  f.set({depth:false});assert.throws(()=>e.dispatchMission(id,'kitchen',checks));assert.equal(e.armed,false);
  f.set({depth:true});f.step(100);e.dispatchMission(id,'kitchen',checks);assert.equal(e.mode,'mission');assert.equal(e.armed,true);e.stop();assert.throws(()=>e.dispatchMission(id,'kitchen',checks),/safety stop/);
+});
+
+test('rear running lights and turn indicators can be disabled without disabling braking or stop status',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);e.aux(id,{rearLight:false,turnLights:false,light:0});
+ e.manual(id,.65,-.65,1);assert.equal(f.sent.at(-1).indicator,0);assert.equal(f.sent.at(-1).front,0);assert.equal(f.sent.at(-1).back,0);
+ e.release(id,2);assert.equal(f.sent.at(-1).back,.8);f.step(1100);assert.equal(f.sent.at(-1).back,0);
+ e.stop();assert.equal(f.sent.at(-1).status,'stop');assert.equal(f.sent.at(-1).l,0);
 });
