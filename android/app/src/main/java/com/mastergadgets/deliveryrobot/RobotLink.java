@@ -108,7 +108,7 @@ final class RobotLink {
  private synchronized void receive(String text){
   try{
    JSONObject j=new JSONObject(text);if(!"command".equals(j.optString("type")))return;long n=j.getLong("seq");if(n<=lastSeq)return;
-   String mode=j.getString("mode");if(!Arrays.asList("disarmed","bench","floor","auto").contains(mode))throw new JSONException("Mode");
+   String mode=j.getString("mode");if(!Arrays.asList("disarmed","bench","floor","auto","rc").contains(mode))throw new JSONException("Mode");
    double cap=mode.equals("bench")?.8:.65,l=bounded(j,"l",-cap,cap),r=bounded(j,"r",-cap,cap);
    if(mode.equals("disarmed")&&(l!=0||r!=0))throw new JSONException("Disarmed motion");
    int i=j.getInt("indicator");if(i<-1||i>1)throw new JSONException("Indicator");
@@ -147,7 +147,9 @@ final class RobotLink {
   if(!safe&&enabled){enabled=false;command=Command.ZERO;ui.status("Control watchdog stopped. Re-enable after reconnecting.");}
   if(safe&&c.moving()&&!c.mode.equals("bench")){
    PoseSample a=pose;DepthSample d=depth;
-   boolean floor=parts.contains("s")&&parts.contains("v")&&t-sonarAt<=550&&sonar>=45&&t-voltageAt<=1500&&voltage>low+.15&&a!=null&&t-a.time<=700;
+   boolean floor=parts.contains("v")&&t-voltageAt<=1500&&voltage>low+.15&&a!=null&&t-a.time<=700;
+   if(c.mode.equals("rc"))floor=floor&&parts.contains("b"); // supervised RC only; sonar keeps reporting, but is advisory
+   else floor=floor&&parts.contains("s")&&t-sonarAt<=550&&sonar>=45;
    if(c.mode.equals("auto"))floor=floor&&d!=null&&t-d.time<=1600;
    if(!floor){stop("Local sensor interlock stopped motion.");safe=false;}
   }
@@ -172,7 +174,7 @@ final class RobotLink {
    long sampleSonarAt=sonarAt,sampleVoltageAt=voltageAt,sampleRpmAt=rpmAt;double sampleSonar=sonar,sampleVoltage=voltage;long sampleNow=now();JSONObject j=new JSONObject();j.put("type","telemetry").put("session",session).put("seq",++telemetrySeq).put("usb",port!=null).put("enabled",enabled).put("board",board).put("parts",new JSONArray(parts)).put("bumper",bumper).put("sonarAge",sampleNow-sampleSonarAt).put("sonarSample",sonarSeq).put("voltageAge",sampleNow-sampleVoltageAt).put("low",low);
    if(Double.isFinite(sampleSonar))j.put("sonar",sampleSonar);if(Double.isFinite(sampleVoltage))j.put("voltage",sampleVoltage);
    if(Double.isFinite(rpmL)&&Double.isFinite(rpmR))j.put("rpm",new JSONArray().put(rpmL).put(rpmR)).put("rpmAge",sampleNow-sampleRpmAt);
-   PoseSample p=pose;j.put("tracking",p!=null&&t-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
+   PoseSample p=pose;j.put("tracking",p!=null&&t-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("rcManualSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
    if(p!=null)j.put("pose",new JSONObject().put("x",p.x).put("z",p.z).put("yaw",p.yaw)).put("poseAge",Math.max(0,t-p.time));
    DepthSample d=depth;if(d!=null&&d.id!=lastDepthSent&&t-d.time<1600){j.put("depthId",d.id).put("depthAge",Math.max(0,t-d.time)).put("points",d.points);lastDepthSent=d.id;}
    int b=ui.battery();if(b>=0&&b<=100)j.put("phoneBattery",b);

@@ -35,17 +35,18 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    s.setCameraTextureName(texture);Frame f=s.update();long t=RobotLink.now();
    if(f.getTimestamp()==0||f.getTimestamp()==lastFrameTs)return;lastFrameTs=f.getTimestamp();
    Camera c=f.getCamera();
+   boolean show=robot.previewRequested()&&t-lastPreview>=400;
+   if(show||t-lastLumaAt>=1000){try(Image image=f.acquireCameraImage()){
+    if(t-lastLumaAt>=1000){lastLumaAt=t;int luma=sceneLuma(image);if(luma>=0)robot.sceneLuma(luma,t);}
+    if(show){lastPreview=t;byte[] jpg=toJpeg(image);if(jpg!=null){robot.jpeg(jpg);preview.show(jpg);}}
+   }catch(NotYetAvailableException ignored){}}
    if(c.getTrackingState()!=TrackingState.TRACKING){robot.trackingLost();return;}
    Pose p=c.getPose();float[] forward=p.rotateVector(new float[]{0,0,-1});
    if(Math.hypot(forward[0],forward[2])<.65){robot.trackingLost();return;}
    if(floorY!=null&&Math.abs(p.ty()-floorY-mountHeight)>.14){robot.trackingLost();return;}
    robot.setPose(new RobotLink.PoseSample(p.tx(),p.tz(),Math.atan2(forward[2],forward[0]),t));
    if(t-lastDepthAt>=180)updateDepth(s,f,c,p,t);
-   boolean show=robot.previewRequested()&&t-lastPreview>=400;
-   if(show||t-lastLumaAt>=1000){try(Image image=f.acquireCameraImage()){
-    if(t-lastLumaAt>=1000){lastLumaAt=t;int luma=sceneLuma(image);if(luma>=0)robot.sceneLuma(luma,t);}
-    if(show){lastPreview=t;byte[] jpg=toJpeg(image);if(jpg!=null){robot.jpeg(jpg);preview.show(jpg);}}
-   }catch(NotYetAvailableException ignored){}}
+
   }catch(Exception e){robot.trackingLost();}
  }
  private void updateDepth(Session s,Frame f,Camera c,Pose pose,long now){

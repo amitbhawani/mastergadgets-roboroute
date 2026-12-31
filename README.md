@@ -4,7 +4,7 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current release: v2.0.0-rc.8 — experimental Mac-only drive stabilisation.** 48 automated software tests passed locally. Keep the RC7 Android companion installed. Physical driving, depth acquisition and autonomous delivery remain subject to supervised hardware acceptance. RC2 and RC5 Android remain compatible with RC7 Mac; the new Android build adds phone-side preview control, camera-brightness headlights and spoken arrival. No child or unsupervised operation.
+**Current release: v2.0.0-rc.9 — experimental supervised RC manual mode.** 52 automated software tests passed locally. Install the matched RC9 Android companion for the new manual mode. Physical driving, depth acquisition and autonomous delivery remain subject to supervised hardware acceptance. RC2 and RC5 Android remain compatible with RC7 Mac; the new Android build adds phone-side preview control, camera-brightness headlights and spoken arrival. No child or unsupervised operation.
 
 ## What it implements
 
@@ -64,3 +64,5 @@ RoboRoute is developed by [Master Gadgets](https://mastergadgets.com), an indepe
 If this project is useful, consider starring it, opening an issue with your hardware results, or submitting a pull request. We welcome reproducible improvements to smartphone-powered robotics.
 
 RoboRoute's original source is available under the [MIT license](LICENSE); dependencies remain subject to their own licenses and terms.
+
+RC manual mode makes sonar advisory only. Operate unloaded, directly in sight, adult at physical power switch, no children, pets, stairs or obstacles nearby; hold an arrow to move and release to stop. It does not permit route teaching or automatic delivery. Protected driving remains sonar-interlocked.

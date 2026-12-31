@@ -1,2 +1,2 @@
-RoboRoute 2.0.0-rc.8 — 2026-12-31
-48 Node tests passed locally. Tests cover live mock WebSocket/HTTP, sustained hold, sonar 46 cm clean zero and 44 cm stop, transient above-limit pose sample immediate zero without a latch, sustained overspeed latch, lights and brake preservation, prior safety and mapping regressions. Mac-only; RC7 APK unchanged. Physical continuous drive and autonomous depth remain unverified.
+RoboRoute 2.0.0-rc.9 — 2026-12-31
+52 Node tests passed locally, including supervised RC manual with sonar 35 cm or unavailable, reverse, deadman release, no RC arming on old Android, battery/bumper/USB/tracking/lease stop, and rejection of route recording/playback in RC. Preview correction and Android local RC watchdog require Android build verification. Physical hardware remains unverified.

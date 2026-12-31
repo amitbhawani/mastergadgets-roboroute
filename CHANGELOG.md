@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-rc.9 — supervised RC manual mode
+
+- Live evidence: RC8 falsely reported a 35 cm obstruction according to the operator; both forward and reverse were blocked. Added a distinct RC mode with sonar advisory only, for an unloaded robot under direct adult supervision with a clear area and physical stop.
+- Actual bumper, battery, USB, Wi-Fi lease, hold-to-drive, tracking and speed safeguards still operate. No route teaching or autonomous delivery in RC mode; no bypass in protected mode. Matched RC9 Android required; stock firmware unchanged.
+- Camera preview can stream even when spatial tracking is paused (motors remain protected).
+- 52 automated tests passed; actual hardware motion remains to be verified.
+
 ## 2.0.0-rc.8 — Mac-only drive stability
 
 - Live RC7 evidence: sonar 46 cm commanded 2% PWM; repeated stop on 0.65 m/s raw pose speed. Now stop cleanly at unusably low sonar cap, ramp output from 30% with time-gated adjustments, and immediately output zero for above-limit raw speed while requiring window-confirmed motion to latch. No higher motor or sustained speed limit.

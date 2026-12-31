@@ -2,12 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 SOURCE="$PWD/payload"
-FILES=(engine.mjs server.mjs public/app.js public/index.html public/style.css package.json package-lock.json test/engine.test.mjs test/integration.test.mjs test/keyboard-input.test.mjs test/lease-integration.test.mjs README.md CHANGELOG.md docs/SETUP.md HARDWARE-AND-ACCEPTANCE.md TEST-RESULTS.txt)
+FILES=(engine.mjs server.mjs simulator.mjs public/app.js public/index.html public/style.css package.json package-lock.json test/engine.test.mjs test/integration.test.mjs test/keyboard-input.test.mjs test/lease-integration.test.mjs README.md CHANGELOG.md docs/SETUP.md HARDWARE-AND-ACCEPTANCE.md TEST-RESULTS.txt)
 fail(){ echo "Update stopped: $*"; if [ -t 0 ]; then read -rp "Press Enter to close." _ || true; fi; exit 1; }
-echo "Master Gadgets RoboRoute — Mac-only RC8 update"
+echo "Master Gadgets RoboRoute — Mac-only RC9 update"
 command -v node >/dev/null || fail "Node.js 20+ is required."
 node -e 'process.exit(Number(process.versions.node.split(".")[0])>=20?0:1)' || fail "Node.js 20+ is required."
-valid(){ node -e 'try {const fs=require("fs"),p=process.argv[1];const v=JSON.parse(fs.readFileSync(p+"/package.json"));if(v.name!=="mastergadgets-roboroute"||!["2.0.0-rc.2","2.0.0-rc.3","2.0.0-rc.4","2.0.0-rc.5","2.0.0-rc.6","2.0.0-rc.7","2.0.0-rc.8"].includes(v.version)||!fs.existsSync(p+"/Start-Live-Robot.command")||!(/^[0-9a-f]{48}$/.test(fs.readFileSync(p+"/data/phone-key.txt","utf8").trim())))process.exit(1)}catch(e){process.exit(1)}' "$1"; }
+valid(){ node -e 'try {const fs=require("fs"),p=process.argv[1];const v=JSON.parse(fs.readFileSync(p+"/package.json"));if(v.name!=="mastergadgets-roboroute"||!["2.0.0-rc.2","2.0.0-rc.3","2.0.0-rc.4","2.0.0-rc.5","2.0.0-rc.6","2.0.0-rc.7","2.0.0-rc.8","2.0.0-rc.9"].includes(v.version)||!fs.existsSync(p+"/Start-Live-Robot.command")||!(/^[0-9a-f]{48}$/.test(fs.readFileSync(p+"/data/phone-key.txt","utf8").trim())))process.exit(1)}catch(e){process.exit(1)}' "$1"; }
 target="${1:-}"
 if [ -z "$target" ]; then
   shopt -s nullglob
@@ -27,7 +27,7 @@ fi
 for f in "${FILES[@]}"; do [ -f "$SOURCE/$f" ] || fail "Incomplete update. Extract the whole ZIP."; done
 for f in engine.mjs server.mjs public/app.js; do node --check "$SOURCE/$f" || fail "Update file did not pass syntax validation."; done
 umask 077
-backup="$(mktemp -d "$target/data/backups-rc8-XXXXXXXX")" || fail "Could not create backup."
+backup="$(mktemp -d "$target/data/backups-rc9-XXXXXXXX")" || fail "Could not create backup."
 for f in "${FILES[@]}"; do
   if [ -f "$target/$f" ]; then mkdir -p "$backup/$(dirname "$f")"; cp -p "$target/$f" "$backup/$f" || fail "Backup failed; nothing was updated."; fi
 done
@@ -35,7 +35,7 @@ rollback(){ for f in "${FILES[@]}"; do if [ -f "$backup/$f" ]; then cp -p "$back
 for f in "${FILES[@]}"; do
   if ! mkdir -p "$target/$(dirname "$f")" || ! cp "$SOURCE/$f" "$target/$f"; then rollback; fail "Update failed; restored the previous files."; fi
 done
-echo "RC8 installed. Your Huawei pairing key and route data were preserved."
+echo "RC9 installed. Your Huawei pairing key and route data were preserved."
 if [ "${2:-}" = "--no-start" ]; then exit 0; fi
 echo "Opening the updated Mac server. Use the new 3-digit access code."
 exec /bin/bash "$target/Start-Live-Robot.command"
