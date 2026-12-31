@@ -4,10 +4,10 @@ cd "$(dirname "$0")"
 SOURCE="$PWD/payload"
 FILES=(engine.mjs server.mjs public/app.js public/index.html public/style.css package.json package-lock.json test/engine.test.mjs test/lease-integration.test.mjs README.md CHANGELOG.md docs/SETUP.md TEST-RESULTS.txt)
 fail(){ echo "Update stopped: $*"; if [ -t 0 ]; then read -rp "Press Enter to close." _ || true; fi; exit 1; }
-echo "Master Gadgets RoboRoute — Mac-only RC3 update"
+echo "Master Gadgets RoboRoute — Mac-only RC4 update"
 command -v node >/dev/null || fail "Node.js 20+ is required."
 node -e 'process.exit(Number(process.versions.node.split(".")[0])>=20?0:1)' || fail "Node.js 20+ is required."
-valid(){ node -e 'try {const fs=require("fs"),p=process.argv[1];const v=JSON.parse(fs.readFileSync(p+"/package.json"));if(v.name!=="mastergadgets-roboroute"||!["2.0.0-rc.2","2.0.0-rc.3"].includes(v.version)||!fs.existsSync(p+"/Start-Live-Robot.command")||!(/^[0-9a-f]{48}$/.test(fs.readFileSync(p+"/data/phone-key.txt","utf8").trim())))process.exit(1)}catch(e){process.exit(1)}' "$1"; }
+valid(){ node -e 'try {const fs=require("fs"),p=process.argv[1];const v=JSON.parse(fs.readFileSync(p+"/package.json"));if(v.name!=="mastergadgets-roboroute"||!["2.0.0-rc.2","2.0.0-rc.3","2.0.0-rc.4"].includes(v.version)||!fs.existsSync(p+"/Start-Live-Robot.command")||!(/^[0-9a-f]{48}$/.test(fs.readFileSync(p+"/data/phone-key.txt","utf8").trim())))process.exit(1)}catch(e){process.exit(1)}' "$1"; }
 target="${1:-}"
 if [ -z "$target" ]; then
   shopt -s nullglob
@@ -16,10 +16,10 @@ if [ -z "$target" ]; then
     if [ -d "$d" ] && valid "$d"; then candidates+=("$d"); fi
   done
   if [ "${#candidates[@]}" -eq 1 ]; then target="${candidates[0]}"; else
-    target="$(osascript -e 'POSIX path of (choose folder with prompt "Select your existing RoboRoute RC2 folder containing Start-Live-Robot.command.")')" || fail "No folder selected."
+    target="$(osascript -e 'POSIX path of (choose folder with prompt "Select your existing RoboRoute folder containing Start-Live-Robot.command.")')" || fail "No folder selected."
   fi
 fi
-valid "$target" || fail "Select the existing RoboRoute RC2 folder with its original pairing data."
+valid "$target" || fail "Select the existing RoboRoute folder with its original pairing data."
 # The server must be stopped before changing any file. Never kill it automatically.
 if node -e 'const s=require("net").connect(8081,"127.0.0.1");s.on("connect",()=>{s.destroy();process.exit(0)});s.on("error",()=>process.exit(1));s.setTimeout(700,()=>{s.destroy();process.exit(1)})'; then
   fail "Port 8081 is in use. In the OLD RoboRoute Terminal press Control+C, then double-click this updater again."
@@ -27,7 +27,7 @@ fi
 for f in "${FILES[@]}"; do [ -f "$SOURCE/$f" ] || fail "Incomplete update. Extract the whole ZIP."; done
 for f in engine.mjs server.mjs public/app.js; do node --check "$SOURCE/$f" || fail "Update file did not pass syntax validation."; done
 umask 077
-backup="$(mktemp -d "$target/data/backups-rc3-XXXXXXXX")" || fail "Could not create backup."
+backup="$(mktemp -d "$target/data/backups-rc4-XXXXXXXX")" || fail "Could not create backup."
 for f in "${FILES[@]}"; do
   if [ -f "$target/$f" ]; then mkdir -p "$backup/$(dirname "$f")"; cp -p "$target/$f" "$backup/$f" || fail "Backup failed; nothing was updated."; fi
 done
@@ -35,7 +35,7 @@ rollback(){ for f in "${FILES[@]}"; do if [ -f "$backup/$f" ]; then cp -p "$back
 for f in "${FILES[@]}"; do
   if ! mkdir -p "$target/$(dirname "$f")" || ! cp "$SOURCE/$f" "$target/$f"; then rollback; fail "Update failed; restored the previous files."; fi
 done
-echo "RC3 installed. Your Huawei pairing key and route data were preserved."
+echo "RC4 installed. Your Huawei pairing key and route data were preserved."
 if [ "${2:-}" = "--no-start" ]; then exit 0; fi
 echo "Opening the updated Mac server. Use the new 3-digit access code."
 exec /bin/bash "$target/Start-Live-Robot.command"

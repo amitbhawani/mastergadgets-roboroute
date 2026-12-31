@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-rc.4 — 2026-12-31 (Mac-only)
+
+- Correct handling of bounded negative telemetry ages from RC2 USB/phone clock races: retain only the previously validated timestamp; lower readings still stop; never extend freshness limits.
+- Battery readings now show age, cutoff and readiness; separate low-voltage and stale-reading stop reasons.
+- Bench test retains 80% command cap and shows countdown.
+- Five added regression tests, 28 total. Physical reproduction and validation still pending. No Android update needed.
+
 ## 2.0.0-rc.3 — 2026-12-31 (Mac-only)
 
 - Fixed expired browser ownership: a stale owner is released whether disarmed or moving. Reclaiming never re-arms or revives previous motor commands.

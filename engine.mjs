@@ -1,6 +1,18 @@
 import { Grid, CELL, LIMIT, CLEAR, POSE_TTL, DEPTH_TTL, SONAR_TTL, LINK_TTL, LEASE, validPose, finite, dist, wrap, steering, validateRoute } from './navigation.mjs';
 const ZERO={l:0,r:0},motion=c=>c.l!==0||c.r!==0,slots=['kitchen','home'];
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+// RC2 phone samples its loop clock before USB writes; a serial callback may
+// provide a newer reading before the JSON is sent, yielding a small negative age.
+// Do not treat such a report as a new valid sample. Retain only an already
+// validated timestamp on the same live link, and never hide a lower value.
+function timedSensor(value,age,previous,previousAt,t,sameLink){
+ if(value===null)return {value:null,at:-Infinity};
+ if(finite(age,0,5000))return {value,at:t-age};
+ if(sameLink&&finite(age,-250,-Number.EPSILON)&&Number.isFinite(previous)&&Number.isFinite(previousAt))
+  return {value:Math.min(value,previous),at:previousAt};
+ return {value:null,at:-Infinity};
+}
+const BATTERY_TTL=1500;
 export class RobotEngine{
  constructor({now=()=>performance.now(),send=()=>{},live=true,store=null}={}){
   Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.nearSeen=false;this.sonarVerified=false;this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.benchUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.routes={};this.record=null;this.run=null;this.location='unknown';this.status='Connect the Huawei robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.cap=LIMIT;
@@ -28,11 +40,14 @@ export class RobotEngine{
  report(v){
   const t=this.now();if(!v||typeof v.session!=='string'||!/^[-a-f0-9]{32,36}$/i.test(v.session)||!Number.isSafeInteger(v.seq)||v.seq<=this.lastSeq)return;
   this.lastSeq=v.seq;this.lastRx=t;
-  if(v.session!==this.session)this.changedSession(v.session);
-  const old=this.phone;const capabilities=Array.isArray(v.parts)?v.parts.filter(k=>['v','s','i','b','wf','wb','wm','lf','lb','ls'].includes(k)):[];this.phone={enabled:v.enabled===true,usb:v.usb===true,board:v.board==='RTR_520'?'RTR_520':null,parts:capabilities,sonar:finite(v.sonar,0,300)?v.sonar:null,voltage:finite(v.voltage,0,20)?v.voltage:null,low:finite(v.low,6,12.6)?v.low:9,rpm:Array.isArray(v.rpm)&&v.rpm.length===2&&v.rpm.every(x=>finite(x,-10000,10000))&&finite(v.rpmAge??0,0,1200)?v.rpm:null,bumper:v.bumper===true,tracking:v.tracking===true,depthSupported:v.depthSupported===true,phoneBattery:finite(v.phoneBattery,0,100)?v.phoneBattery:null};
-  const age=(x,max)=>finite(x,0,max)?t-x:-Infinity;
-  this.sonarAt=this.phone.sonar!==null?age(v.sonarAge,5000):-Infinity;this.batteryAt=this.phone.voltage!==null?age(v.voltageAge,5000):-Infinity;
-  if(!this.armed&&this.phone.usb&&this.phone.board&&t-this.sonarAt<=SONAR_TTL&&v.sonarSample!==this.lastSonarSample){
+  const sessionChanged=v.session!==this.session;if(sessionChanged)this.changedSession(v.session);
+  const old=sessionChanged?null:this.phone;const capabilities=Array.isArray(v.parts)?v.parts.filter(k=>['v','s','i','b','wf','wb','wm','lf','lb','ls'].includes(k)):[];this.phone={enabled:v.enabled===true,usb:v.usb===true,board:v.board==='RTR_520'?'RTR_520':null,parts:capabilities,sonar:finite(v.sonar,0,300)?v.sonar:null,voltage:finite(v.voltage,0,20)?v.voltage:null,low:finite(v.low,6,12.6)?v.low:9,rpm:Array.isArray(v.rpm)&&v.rpm.length===2&&v.rpm.every(x=>finite(x,-10000,10000))&&finite(v.rpmAge??0,0,1200)?v.rpm:null,bumper:v.bumper===true,tracking:v.tracking===true,depthSupported:v.depthSupported===true,phoneBattery:finite(v.phoneBattery,0,100)?v.phoneBattery:null};
+  const sameLink=old?.usb===true&&old.board==='RTR_520'&&this.phone.usb&&this.phone.board==='RTR_520';
+  const sonarSample=timedSensor(this.phone.sonar,v.sonarAge,old?.sonar,this.sonarAt,t,sameLink);
+  const batterySample=timedSensor(this.phone.voltage,v.voltageAge,old?.voltage,this.batteryAt,t,sameLink);
+  this.phone.sonar=sonarSample.value;this.sonarAt=sonarSample.at;
+  this.phone.voltage=batterySample.value;this.batteryAt=batterySample.at;
+  if(!this.armed&&this.phone.usb&&this.phone.board&&t-this.sonarAt<=SONAR_TTL&&finite(v.sonarAge,0,SONAR_TTL)&&v.sonarSample!==this.lastSonarSample){
    this.lastSonarSample=v.sonarSample;
    if(this.phone.sonar>=10&&this.phone.sonar<=30)this.nearSeen=true;
    if(this.nearSeen&&this.phone.sonar>=60)this.sonarVerified=true;
@@ -49,7 +64,7 @@ export class RobotEngine{
   }
   if(this.phone.bumper){if(!this.locked||motion(this.cmd))this.stop('Bumper triggered — inspect robot and clear locally.',true);}
   if(this.armed&&(!this.phone.usb||!this.phone.enabled||!this.phone.board))this.stop('Phone disabled or USB lost — stopped.',true);
-  if(this.armed&&!this.bench&&!this.floorHealthy())this.stop('Battery, sonar or connection interlock — stopped.',true);
+  if(this.armed&&!this.bench&&!this.floorHealthy())this.stop(this.batteryProblem()||'Sonar or connection interlock — stopped.',true);
   if(this.armed&&this.pose&&this.poseSpeed>.65&&!this.bench)this.stop('Measured speed exceeded the supervised limit.',true);
   if(this.mode==='recording'&&this.pose&&t-this.poseAt<POSE_TTL){
    const p=this.pose,r=this.record,last=r.points.at(-1);
@@ -62,16 +77,22 @@ export class RobotEngine{
  get tracking(){return this.connected&&!!this.pose&&this.now()-this.poseAt<=POSE_TTL;}
  get depthFresh(){return this.tracking&&this.phone?.depthSupported&&this.now()-this.depthAt<=DEPTH_TTL;}
  hardware(){return this.connected&&this.phone.usb&&this.phone.board==='RTR_520'&&this.phone.enabled&&!this.phone.bumper;}
- floorHealthy(){const t=this.now(),f=this.phone;return this.hardware()&&f.parts.includes('s')&&f.parts.includes('v')&&this.sonarVerified&&f.sonar!==null&&t-this.sonarAt<=SONAR_TTL&&f.voltage!==null&&t-this.batteryAt<1500&&f.voltage>f.low+.15&&(f.phoneBattery===null||f.phoneBattery>5);}
+ batteryProblem(){const f=this.phone;const a=this.now()-this.batteryAt;
+  if(!f||f.voltage===null||!Number.isFinite(a)||a>=BATTERY_TTL)return 'Battery reading stale or missing — stopped. Waiting for fresh USB voltage.';
+  if(f.voltage<=f.low+.15)return 'Robot battery low ('+f.voltage.toFixed(2)+' V; cutoff '+(f.low+.15).toFixed(2)+' V) — stopped. Charge robot.';
+  return null;
+ }
+ floorHealthy(){const t=this.now(),f=this.phone;return this.hardware()&&f.parts.includes('s')&&f.parts.includes('v')&&this.sonarVerified&&f.sonar!==null&&t-this.sonarAt<=SONAR_TTL&&!this.batteryProblem()&&(f.phoneBattery===null||f.phoneBattery>5);}
  arm(id,mode,checks){
   this.own(id);check(this.mode==='idle'&&!this.armed&&!this.locked&&this.hardware(),'Stop, clear and connect the RTR-520 first.');
   check(checks?.physical===true,'Keep an operator at the physical power switch.');
-  if(mode==='bench'){check(this.phone.voltage!==null&&this.now()-this.batteryAt<1500&&this.phone.voltage>this.phone.low+.15,'Battery telemetry must be fresh and sufficient.');check(checks.lifted===true,'All wheels must be securely lifted.');this.bench=true;this.benchUntil=this.now()+30000;this.cap=.80;}
+  if(mode==='bench'){check(!this.batteryProblem(),this.batteryProblem());check(checks.lifted===true,'All wheels must be securely lifted.');this.bench=true;this.benchUntil=this.now()+30000;this.cap=.80;}
   else{check(mode==='floor','Invalid mode.');check(['direction','stop','loss','sonar','clear'].every(k=>checks[k]===true),'Complete physical stop and sonar checks.');check(this.floorHealthy()&&this.tracking&&this.phone.sonar>=CLEAR,'Live tracking, verified sonar, sufficient battery and clear path required.');this.bench=false;this.cap=LIMIT;}
   this.armed=true;this.status=this.bench?'Lifted-wheel test ready · 30 seconds.':'Supervised floor driving enabled.';this.tone++;
  }
  setGeometry(id,radius){this.own(id);check(!this.armed&&this.mode==='idle'&&!Object.keys(this.routes).length,'Set robot footprint before teaching.');check(finite(radius,.22,.65),'Enter the measured enclosing radius between 22 and 65 cm.');this.grid.radius=radius;}
  manual(id,l,r,seq){this.own(id);check(this.armed&&!this.locked&&this.hardware()&&['idle','recording'].includes(this.mode),'Enable manual driving first.');check(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq,'Old control event.');this.lastDriveSeq=seq;check(finite(l,-this.cap,this.cap)&&finite(r,-this.cap,this.cap),'Invalid command.');
+  if(this.bench){const problem=this.batteryProblem();if(problem){this.stop(problem,true);throw Error(problem);}}
   if(!this.bench){check(this.floorHealthy()&&this.tracking&&this.phone.sonar>=CLEAR,'Path blocked or telemetry unavailable.');}
   this.cmd={l,r};this.holdUntil=this.now()+300;this.transmit(true);
  }
@@ -88,9 +109,9 @@ export class RobotEngine{
  tick(){
   const t=this.now(),dt=t-this.lastTick;this.lastTick=t;this.expireOwner();
   if(this.armed&&(!this.hardware()||!this.owner||t-this.beat>LEASE||dt>400))this.stop('Safety timeout — stopped.',true);
-  if(this.armed&&this.bench&&(!this.phone||this.phone.voltage===null||t-this.batteryAt>=1500||this.phone.voltage<=this.phone.low+.15))this.stop('Battery telemetry low or stale — stopped.',true);
+  if(this.armed&&this.bench){const problem=this.batteryProblem();if(problem)this.stop(problem,true);}
   if(this.armed&&this.bench&&t>this.benchUntil)this.stop('Lifted-wheel test ended.',false);
-  if(this.armed&&!this.bench&&(!this.floorHealthy()||!this.tracking))this.stop('Live telemetry or tracking lost — stopped.',true);
+  if(this.armed&&!this.bench&&(!this.floorHealthy()||!this.tracking))this.stop(this.batteryProblem()||'Live telemetry or tracking lost — stopped.',true);
   if(this.armed&&!this.bench&&['idle','recording'].includes(this.mode)&&motion(this.cmd)&&(t>this.holdUntil||this.phone.sonar<CLEAR)){
    this.cmd={...ZERO};if(this.phone.sonar<CLEAR){this.stop('Obstacle close — stopped.',true);return;}
   }
@@ -127,6 +148,6 @@ export class RobotEngine{
  state(includeMap=false){
   this.expireOwner();
   const routes=Object.fromEntries(slots.map(k=>[k,this.routes[k]?{points:this.routes[k].points,meters:this.routes[k].points.slice(1).reduce((n,p,i)=>n+dist(p,this.routes[k].points[i]),0)}:null]));
-  return {live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<1500?this.phone.voltage:null,sonarVerified:this.sonarVerified,nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,pose:this.tracking?this.pose:null,poseSpeed:this.poseSpeed,cmd:this.cmd,routes,record:this.record?{slot:this.record.slot,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,sound:this.sound,...(includeMap?{map:this.grid.display()}: {})};
+  return {live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<BATTERY_TTL?this.phone.voltage:null,batteryAge:this.connected&&Number.isFinite(this.batteryAt)?Math.round(this.now()-this.batteryAt):null,batteryCutoff:this.connected?this.phone.low+.15:null,batteryReady:this.connected&&!this.batteryProblem(),benchRemaining:this.bench?Math.max(0,Math.ceil((this.benchUntil-this.now())/1000)):0,sonarVerified:this.sonarVerified,nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,pose:this.tracking?this.pose:null,poseSpeed:this.poseSpeed,cmd:this.cmd,routes,record:this.record?{slot:this.record.slot,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,sound:this.sound,...(includeMap?{map:this.grid.display()}: {})};
  }
 }

@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {RobotEngine} from '../engine.mjs';
 const id='a'.repeat(32),other='b'.repeat(32),session='1'.repeat(32),all={physical:true,lifted:true,direction:true,stop:true,loss:true,sonar:true,clear:true};
 function fixture(){
- let clock=0,seq=0,pose={x:0,z:0,yaw:0},sonar=25,voltage=12,enabled=true,usb=true,bumper=false,tracking=true,depth=true,sid=session;
+ let clock=0,seq=0,pose={x:0,z:0,yaw:0},sonar=25,voltage=12,voltageAge=0,sonarAge=0,enabled=true,usb=true,bumper=false,tracking=true,depth=true,sid=session;
  const sent=[],e=new RobotEngine({now:()=>clock,send:c=>sent.push(c)});e.claim(id);e.newPhone();
- const report=(points=Array.from({length:24},(_,i)=>[5+i*.15,5,'floor']))=>e.report({seq:++seq,session:sid,enabled,usb,board:'RTR_520',parts:['s','v','b','lf','lb','ls','i','wf','wb'],sonar,sonarSample:seq,sonarAge:0,voltage,voltageAge:0,low:9,rpm:[0,0],rpmAge:0,bumper,tracking,pose,poseAge:0,depthSupported:depth,depthId:seq,depthAge:0,points,phoneBattery:80});
+ const report=(points=Array.from({length:24},(_,i)=>[5+i*.15,5,'floor']))=>e.report({seq:++seq,session:sid,enabled,usb,board:'RTR_520',parts:['s','v','b','lf','lb','ls','i','wf','wb'],sonar,sonarSample:seq,sonarAge,voltage,voltageAge,low:9,rpm:[0,0],rpmAge:0,bumper,tracking,pose,poseAge:0,depthSupported:depth,depthId:seq,depthAge:0,points,phoneBattery:80});
  const step=(ms,updates=true,heart=true)=>{for(let i=0;i<ms;i+=50){clock+=Math.min(50,ms-i);if(updates)report();if(heart){try{e.heartbeat(id);}catch{}}e.tick();}};
- const set=v=>{if(v.pose)pose=v.pose;if(v.sonar!==undefined)sonar=v.sonar;if(v.voltage!==undefined)voltage=v.voltage;if(v.enabled!==undefined)enabled=v.enabled;if(v.usb!==undefined)usb=v.usb;if(v.bumper!==undefined)bumper=v.bumper;if(v.tracking!==undefined)tracking=v.tracking;if(v.depth!==undefined)depth=v.depth;if(v.session)sid=v.session;report();};
+ const set=v=>{if(v.pose)pose=v.pose;if(v.sonar!==undefined)sonar=v.sonar;if(v.voltage!==undefined)voltage=v.voltage;if(v.voltageAge!==undefined)voltageAge=v.voltageAge;if(v.sonarAge!==undefined)sonarAge=v.sonarAge;if(v.enabled!==undefined)enabled=v.enabled;if(v.usb!==undefined)usb=v.usb;if(v.bumper!==undefined)bumper=v.bumper;if(v.tracking!==undefined)tracking=v.tracking;if(v.depth!==undefined)depth=v.depth;if(v.session)sid=v.session;report();};
  report();step(100);set({sonar:150});step(100);return{e,sent,step,set,report};
 }
 test('arm floor requires actual sonar near/far, fresh hardware and physical checks',()=>{const f=fixture();assert.equal(f.e.sonarVerified,true);assert.throws(()=>f.e.arm(id,'floor',{}));f.e.arm(id,'floor',all);assert.equal(f.e.armed,true);});
@@ -40,4 +40,22 @@ test('explicit foreground release frees controller for a different tab',()=>{
  const f=fixture(),e=f.e;e.arm(id,'bench',all);e.manual(id,.8,.8,1);
  e.releaseOwner(id);assert.equal(e.state().owner,null);assert.equal(e.cmd.l,0);assert.equal(e.armed,false);
  e.claim(other);assert.equal(e.state().owner,other);assert.throws(()=>e.heartbeat(id),/Control expired/);
+});
+
+test('brief negative USB sample age does not refresh valid battery timestamp or falsely stop bench',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'bench',all);e.manual(id,.8,.8,1);const original=e.batteryAt;
+ f.set({voltageAge:-10});f.step(400);assert.equal(e.armed,true);assert.equal(e.batteryAt,original);assert.equal(e.state().batteryReady,true);
+ f.set({voltageAge:0});f.step(100);assert.equal(e.armed,true);assert.ok(e.batteryAt>original);
+});
+test('continued malformed sample ages still stop at original 1500 ms deadline',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'bench',all);f.set({voltageAge:-10});f.step(1450);assert.equal(e.armed,true);f.step(100);assert.equal(e.armed,false);assert.match(e.status,/stale or missing/);assert.equal(e.cmd.l,0);
+});
+test('negative age cannot conceal low voltage or accept a higher reading',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'bench',all);f.set({voltageAge:-10,voltage:12.5});assert.equal(e.phone.voltage,12);f.set({voltage:9.1});f.step(50);assert.equal(e.armed,false);assert.match(e.status,/Robot battery low/);
+});
+test('negative age without prior valid sample or across AR session cannot enable bench',()=>{
+ const f=fixture(),e=f.e;f.set({session:'3'.repeat(32),voltageAge:-5});assert.equal(e.state().batteryReady,false);assert.throws(()=>e.arm(id,'bench',all));assert.equal(e.armed,false);
+});
+test('negative sonar age never hides closer obstacle or refreshes verification',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);e.manual(id,.65,.65,1);const old=e.sonarAt;f.set({sonarAge:-10,sonar:20});assert.equal(e.sonarAt,old);f.step(50);assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
 });

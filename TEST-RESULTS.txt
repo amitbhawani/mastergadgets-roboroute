@@ -1,9 +1,10 @@
-RoboRoute 2.0.0-rc.3 — Mac-only update, 2026-12-31
-23 Node tests passed, including actual HTTP regression for expired control
-ownership and clearing a latched stop without restarting the server, plus
-explicit release, competing controller, and fail-safe disarming.
-RC2 Android APK is unchanged; installing a new APK is not required.
-Mac preview toggle pauses dashboard image requests; ARCore and phone-side JPEG
-generation remain active. This does not switch off the phone camera.
-Physical Huawei P30/RTR-520 tests and live Mac/iPad browser checks are pending.
-Not production-ready.
+RoboRoute 2.0.0-rc.4 — Mac-only update, 2026-12-31
+28 Node tests passed, including 5 new cases for bounded negative sample age,
+expiry at original 1500 ms, genuine low-voltage/near-obstacle protection,
+no freshness across session changes, and no false bench latch.
+RC2 Android companion unchanged; 80% lifted-wheel motor command unchanged.
+Live diagnostics reported 10.78 V, firmware low threshold 9.0 V, and
+previously latched battery-low-or-stale stop. A negative-age timing race
+is demonstrated in software; actual cause of the particular stop is not
+yet proven by a captured raw telemetry trace. Physical validation pending.
+No reduced battery cutoff, no extended freshness window, no automatic arm.
