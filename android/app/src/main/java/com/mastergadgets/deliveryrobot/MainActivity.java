@@ -20,6 +20,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
  private static final String USB_PERMISSION="com.mastergadgets.deliveryrobot.USB_PERMISSION";
  private RobotLink robot;private SpatialCamera camera;private GLSurfaceView gl;private EditText url,height;private TextView status;private ImageView preview;
  private UsbManager usbManager;private UsbDeviceConnection connection;private volatile UsbSerialPort port;private SerialInputOutputManager reader;private UsbDevice device;
+ private final Handler prepareHandler=new Handler(Looper.getMainLooper());private long prepareDeadline=0,prepareBumpers=0;
  private Session session;private boolean installRequested=false,resumed=false,usbRequested=false;
  private final BroadcastReceiver usbEvents=new BroadcastReceiver(){
   @Override public void onReceive(Context c,Intent i){String action=i.getAction();
@@ -34,13 +35,17 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   robot=new RobotLink(this);
   LinearLayout root=new LinearLayout(this);root.setPadding(16,12,16,12);root.setOrientation(LinearLayout.HORIZONTAL);root.setBackgroundColor(Color.rgb(16,25,35));
   ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1.3f));LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(0,0,14,0);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));
-  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC2");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
-  TextView hint=new TextView(this);hint.setText("Paste Huawei pairing URL (ws://...) shown in Mac Terminal. Keep this app visible.");controls.addView(hint);
-  url=new EditText(this);url.setSingleLine(true);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);url.setHint("ws://192.168…/robot/…");url.setText(getPreferences(MODE_PRIVATE).getString("url",""));controls.addView(url,new LinearLayout.LayoutParams(-1,-2));
-  Button connect=new Button(this);connect.setText("Connect Mac");connect.setOnClickListener(v->{String u=url.getText().toString().trim();if(robot.connect(u))getPreferences(MODE_PRIVATE).edit().putString("url",u).apply();openUsb();});controls.addView(connect);
-  LinearLayout heights=new LinearLayout(this);TextView label=new TextView(this);label.setText("Lens height above floor (cm)");heights.addView(label);height=new EditText(this);height.setSingleLine(true);height.setInputType(2);height.setText(getPreferences(MODE_PRIVATE).getString("height","25"));heights.addView(height,new LinearLayout.LayoutParams(0,-2,1));controls.addView(heights);
-  Button ar=new Button(this);ar.setText("Start / reset tracking");ar.setOnClickListener(v->{stopAr();startAr();});controls.addView(ar);
-  LinearLayout actions=new LinearLayout(this);Button enable=new Button(this);enable.setText("Enable control");enable.setOnClickListener(v->{if(resumed)robot.enable();});actions.addView(enable,new LinearLayout.LayoutParams(0,-2,1));Button stop=new Button(this);stop.setText("STOP");stop.setBackgroundColor(Color.rgb(161,34,54));stop.setTextColor(Color.WHITE);stop.setOnClickListener(v->robot.stop("Phone emergency stop."));actions.addView(stop,new LinearLayout.LayoutParams(0,-2,1));controls.addView(actions);
+  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC5");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
+  Button connect=new Button(this);connect.setText("Connect / prepare robot");connect.setOnClickListener(v->prepareRobot());controls.addView(connect);
+  Button stop=new Button(this);stop.setText("STOP");stop.setBackgroundColor(Color.rgb(161,34,54));stop.setTextColor(Color.WHITE);stop.setOnClickListener(v->{cancelPrepare();robot.stop("Phone emergency stop.");});controls.addView(stop);
+  Button settingsButton=new Button(this);settingsButton.setText("Connection and camera settings");controls.addView(settingsButton);
+  LinearLayout settings=new LinearLayout(this);settings.setOrientation(LinearLayout.VERTICAL);controls.addView(settings);
+  TextView hint=new TextView(this);hint.setText("Pairing URL from Mac Terminal. Measure lens height for route mapping.");settings.addView(hint);
+  url=new EditText(this);url.setSingleLine(true);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);url.setHint("ws://192.168…/robot/…");url.setText(getPreferences(MODE_PRIVATE).getString("url",""));settings.addView(url,new LinearLayout.LayoutParams(-1,-2));
+  LinearLayout heights=new LinearLayout(this);TextView label=new TextView(this);label.setText("Lens height above floor (cm)");heights.addView(label);height=new EditText(this);height.setSingleLine(true);height.setInputType(2);height.setText(getPreferences(MODE_PRIVATE).getString("height","25"));heights.addView(height,new LinearLayout.LayoutParams(0,-2,1));settings.addView(heights);
+  Button ar=new Button(this);ar.setText("Reset tracking (clears current route map)");ar.setOnClickListener(v->{cancelPrepare();stopAr();startAr();});settings.addView(ar);
+  settings.setVisibility(url.getText().toString().trim().isEmpty()?View.VISIBLE:View.GONE);
+  settingsButton.setOnClickListener(v->settings.setVisibility(settings.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
   status=new TextView(this);status.setText("Disarmed. Connect USB and Mac.");status.setTextSize(13);controls.addView(status);
   LinearLayout view=new LinearLayout(this);view.setOrientation(LinearLayout.VERTICAL);root.addView(view,new LinearLayout.LayoutParams(0,-1,1));
   preview=new ImageView(this);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);view.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
@@ -50,8 +55,24 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   if(Build.VERSION.SDK_INT>=33)registerReceiver(usbEvents,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(usbEvents,filter);
  }
  @Override protected void onResume(){super.onResume();resumed=true;robot.setActive(true);openUsb();startAr();}
- @Override protected void onPause(){resumed=false;robot.setActive(false);stopAr();closeUsb();super.onPause();}
+ @Override protected void onPause(){resumed=false;cancelPrepare();robot.setActive(false);stopAr();closeUsb();super.onPause();}
  @Override protected void onDestroy(){try{unregisterReceiver(usbEvents);}catch(Exception ignored){}closeUsb();robot.close();super.onDestroy();}
+ private void cancelPrepare(){prepareDeadline=0;prepareHandler.removeCallbacksAndMessages(null);}
+ private void prepareRobot(){
+  cancelPrepare();if(!resumed)return;
+  String u=url.getText().toString().trim();
+  if(robot.connectedTo(u)&&robot.isEnabled()){status("Connected and prepared. Use Start driving on Mac.");return;}
+  if(!robot.connectedTo(u)){if(!robot.connect(u))return;getPreferences(MODE_PRIVATE).edit().putString("url",u).apply();}
+  openUsb();prepareBumpers=robot.bumperEvents();prepareDeadline=RobotLink.now()+10000;
+  status("Preparing robot — keep it stationary.");prepareHandler.post(prepareAttempt);
+ }
+ private final Runnable prepareAttempt=new Runnable(){public void run(){
+  if(!resumed||prepareDeadline==0)return;
+  if(robot.bumperEvents()!=prepareBumpers){cancelPrepare();status("Bumper triggered. Inspect, then tap Connect / prepare robot.");return;}
+  if(RobotLink.now()>prepareDeadline){cancelPrepare();status("Not ready. Check Mac, USB and permissions, then tap Connect / prepare robot.");return;}
+  if(robot.readyForPrepare()){long expected=prepareBumpers;cancelPrepare();robot.enableIfNoNewBumper(expected);return;}
+  prepareHandler.postDelayed(this,200);
+ }};
  private void openUsb(){
   if(port!=null||usbRequested||!resumed)return;
   List<UsbSerialDriver> list=UsbSerialProber.getDefaultProber().findAllDrivers(usbManager);
@@ -72,7 +93,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   }catch(Exception e){closeUsb();status("Unable to open robot USB: close stock OpenBot and reconnect.");}
  }
  private void closeUsb(){
-  robot.stop("USB stopped.");robot.serial(null);
+  cancelPrepare();robot.stop("USB stopped.");robot.serial(null);
   if(reader!=null){reader.stop();reader=null;}
   if(port!=null){try{port.write("c0,0\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII),100);}catch(Exception ignored){}try{port.close();}catch(Exception ignored){}port=null;}
   if(connection!=null){connection.close();connection=null;}device=null;

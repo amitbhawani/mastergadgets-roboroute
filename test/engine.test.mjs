@@ -59,3 +59,29 @@ test('negative age without prior valid sample or across AR session cannot enable
 test('negative sonar age never hides closer obstacle or refreshes verification',()=>{
  const f=fixture(),e=f.e;e.arm(id,'floor',all);e.manual(id,.65,.65,1);const old=e.sonarAt;f.set({sonarAge:-10,sonar:20});assert.equal(e.sonarAt,old);f.step(50);assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
 });
+
+test('single Start driving action claims and clears stopped, prepared hardware but never moves',()=>{
+ const f=fixture(),e=f.e,verified={...all,clearArea:true};e.stop();e.releaseOwner(id);e.startDrive(other,verified);
+ assert.equal(e.owner,other);assert.equal(e.armed,true);assert.equal(e.locked,false);assert.equal(e.cmd.l,0);
+ assert.throws(()=>e.startDrive(id,verified));assert.equal(e.cmd.l,0);
+});
+test('single Start driving refuses actual bumper, unverified sonar and unchecked preflight',()=>{
+ for(const blocker of ['bumper','sonar','checks']){const f=fixture(),e=f.e,verified={...all,clearArea:true};e.stop();
+ if(blocker==='bumper')f.set({bumper:true});
+ if(blocker==='sonar')e.sonarVerified=false;
+ if(blocker==='checks')verified.loss=false;
+ assert.throws(()=>e.startDrive(id,verified));assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.equal(e.locked,true);}
+});
+test('first floor-braking pulse does not require prior braking, cannot record or hold-repeat and automatically disarms',()=>{
+ const f=fixture(),e=f.e,verified={...all,clear:false,clearArea:true};
+ assert.throws(()=>e.startDrive(id,verified));
+ e.startDrive(id,verified,'floor-check');assert.equal(e.cmd.l,.65);assert.equal(e.mode,'floor-check');assert.equal(e.armed,true);
+ assert.throws(()=>e.begin(id,'kitchen'));assert.throws(()=>e.manual(id,.65,.65,1));f.step(250);
+ assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.match(e.status,/verify the robot stopped safely/);
+});
+test('floor-braking pulse demands one metre clearance and stops on obstacle or lost phone',()=>{
+ for(const blocker of [{sonar:80},{sonar:20},{enabled:false}]){const f=fixture(),e=f.e,verified={...all,clear:false,clearArea:true};
+ if(blocker.sonar===80){f.set(blocker);assert.throws(()=>e.startDrive(id,verified,'floor-check'));assert.equal(e.armed,false);continue;}
+ e.startDrive(id,verified,'floor-check');f.set(blocker);f.step(50);assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
+ }
+});

@@ -1,10 +1,5 @@
 name: Build RoboRoute Android RC2
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'android/**'
-      - '.github/workflows/android-rc2.yml'
   workflow_dispatch:
 permissions:
   contents: read

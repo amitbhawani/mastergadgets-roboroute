@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-rc.5 — 2026-12-31
+
+- One Start driving action claims ownership and clears a previously inspected stop without auto-motion. Visible exact readiness guidance; telemetry and accessories are collapsed.
+- A first-time 250-ms supervised floor-braking test at the existing 65% command cap with a metre of measured front clearance. No recording, repeated motion or autonomous mode during the test.
+- Optional Android Connect / prepare action uses the saved local URL, waits for USB/command handshake and enables exactly once; never resumes motion on a fault. Existing RC2 Android remains compatible.
+- 32 software tests passed locally. Lifted-wheel motion was reported by the owner on RC4; floor acceptance and real-world depth/navigation remain pending.
+
 ## 2.0.0-rc.4 — 2026-12-31 (Mac-only)
 
 - Correct handling of bounded negative telemetry ages from RC2 USB/phone clock races: retain only the previously validated timestamp; lower readings still stop; never extend freshness limits.

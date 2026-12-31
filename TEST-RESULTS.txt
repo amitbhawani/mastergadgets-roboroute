@@ -1,10 +1,10 @@
-RoboRoute 2.0.0-rc.4 — Mac-only update, 2026-12-31
-28 Node tests passed, including 5 new cases for bounded negative sample age,
-expiry at original 1500 ms, genuine low-voltage/near-obstacle protection,
-no freshness across session changes, and no false bench latch.
-RC2 Android companion unchanged; 80% lifted-wheel motor command unchanged.
-Live diagnostics reported 10.78 V, firmware low threshold 9.0 V, and
-previously latched battery-low-or-stale stop. A negative-age timing race
-is demonstrated in software; actual cause of the particular stop is not
-yet proven by a captured raw telemetry trace. Physical validation pending.
-No reduced battery cutoff, no extended freshness window, no automatic arm.
+RoboRoute 2.0.0-rc.5 — 2026-12-31
+32 Node tests passed. Added Start drive recovery, collision/ownership checks,
+single 250-ms supervised floor braking pulse and stop conditions.
+RC4 actual lifted-wheel movement in all directions reported by owner.
+Live RC4 floor block verified: sonarVerified=false, no bumper latch,
+battery 10.73 V, tracking active, depth unavailable, phone enabled.
+RC5 keeps all low-voltage, stale data, bumper, lease and network stop safety gates.
+Android RC5 optional Connect / prepare and corrected telemetry timestamp snapshot
+require build/signature verification and device testing. Existing RC2 compatible.
+No real floor motion, braking or autonomous route acceptance verified yet.

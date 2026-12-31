@@ -18,6 +18,8 @@ final class RobotLink {
  final OkHttpClient client=new OkHttpClient.Builder().pingInterval(1,TimeUnit.SECONDS).build();
  private volatile UsbSerialPort port;
  private volatile WebSocket ws;
+ private volatile String connectedUrl="";
+ private volatile long bumperEvents=0;
  private volatile boolean socketReady=false,enabled=false,active=false;
  private volatile long rx=0,lastSeq=-1,sonarAt=0,voltageAt=0,sonarSeq=0,voltageSample=0,rpmAt=0;
  private volatile double sonar=Double.NaN,voltage=Double.NaN,low=9;
@@ -78,7 +80,7 @@ final class RobotLink {
    else if(s.matches("v[0-9]{1,2}(\\.[0-9]{1,3})?")){double v=Double.parseDouble(s.substring(1));if(v<=20){voltage=v;voltageAt=t;voltageSample++;}}
    else if(s.matches("vlow:[0-9]{1,2}(\\.[0-9]+)?")){double v=Double.parseDouble(s.substring(5));if(v>=6&&v<=12.6)low=v;}
    else if(s.matches("w-?[0-9]+(\\.[0-9]+)?,-?[0-9]+(\\.[0-9]+)?")){String[] v=s.substring(1).split(",");rpmL=Double.parseDouble(v[0]);rpmR=Double.parseDouble(v[1]);rpmAt=t;}
-   else if(s.matches("b([a-z]{2}|\\?\\?)")){bumper=true;stop("Bumper activated. Inspect robot.");}
+   else if(s.matches("b([a-z]{2}|\\?\\?)")){synchronized(this){bumper=true;bumperEvents++;stop("Bumper activated. Inspect robot.");}}
   }catch(Exception ignored){}
  }
  boolean connect(String url){
@@ -86,7 +88,7 @@ final class RobotLink {
   if(!url.matches("ws://(10\\.[0-9.]+|192\\.168\\.[0-9.]+|172\\.(1[6-9]|2[0-9]|3[01])\\.[0-9.]+):[0-9]{1,5}/robot/[a-f0-9]{48}")){ui.status("Enter the exact Huawei pairing URL from Mac Terminal.");return false;}
   stop("Connecting to Mac.");WebSocket previous=ws;ws=null;socketReady=false;if(previous!=null)previous.cancel();lastSeq=-1;rx=0;
   try{
-   Request request=new Request.Builder().url(url).build();
+   Request request=new Request.Builder().url(url).build();connectedUrl=url;
    ws=client.newWebSocket(request,new WebSocketListener(){
     @Override public void onOpen(WebSocket socket,Response response){if(socket!=ws){socket.cancel();return;}socketReady=true;rx=now();ui.status("Mac connected. Enable control after checking hardware.");}
     @Override public void onMessage(WebSocket socket,String text){if(socket==ws&&socketReady)receive(text);}
@@ -109,6 +111,11 @@ final class RobotLink {
    command=new Command(l,r,mode,i,bounded(j,"front",0,1),bounded(j,"back",0,1),status,j.getLong("tone"));lastSeq=n;rx=now();
   }catch(Exception e){stop("Invalid controller frame.");}
  }
+ boolean connectedTo(String url){return socketReady&&connectedUrl.equals(url);}
+ long bumperEvents(){return bumperEvents;}
+ boolean isEnabled(){return enabled;}
+ synchronized boolean enableIfNoNewBumper(long expected){if(bumperEvents!=expected){ui.status("Bumper triggered. Inspect before restarting.");return false;}return enable();}
+ boolean readyForPrepare(){return active&&socketReady&&port!=null&&board.equals("RTR_520")&&now()-rx<=500&&command.mode.equals("disarmed")&&!command.moving();}
  synchronized boolean enable(){
   if(!active||!socketReady||port==null||!board.equals("RTR_520")||now()-rx>500||!command.mode.equals("disarmed")||command.moving()){ui.status("Stop on Mac, then connect Mac and RTR-520 USB first.");return false;}
   bumper=false;enabled=true;command=Command.ZERO;ui.status("Remote control enabled, motors disarmed.");return true;
@@ -154,9 +161,9 @@ final class RobotLink {
  private void telemetry(long t){
   WebSocket socket=ws;if(!socketReady||socket==null||socket.queueSize()>250000)return;
   try{
-   JSONObject j=new JSONObject();j.put("type","telemetry").put("session",session).put("seq",++telemetrySeq).put("usb",port!=null).put("enabled",enabled).put("board",board).put("parts",new JSONArray(parts)).put("bumper",bumper).put("sonarAge",t-sonarAt).put("sonarSample",sonarSeq).put("voltageAge",t-voltageAt).put("low",low);
-   if(Double.isFinite(sonar))j.put("sonar",sonar);if(Double.isFinite(voltage))j.put("voltage",voltage);
-   if(Double.isFinite(rpmL)&&Double.isFinite(rpmR))j.put("rpm",new JSONArray().put(rpmL).put(rpmR)).put("rpmAge",t-rpmAt);
+   long sampleSonarAt=sonarAt,sampleVoltageAt=voltageAt,sampleRpmAt=rpmAt;double sampleSonar=sonar,sampleVoltage=voltage;long sampleNow=now();JSONObject j=new JSONObject();j.put("type","telemetry").put("session",session).put("seq",++telemetrySeq).put("usb",port!=null).put("enabled",enabled).put("board",board).put("parts",new JSONArray(parts)).put("bumper",bumper).put("sonarAge",sampleNow-sampleSonarAt).put("sonarSample",sonarSeq).put("voltageAge",sampleNow-sampleVoltageAt).put("low",low);
+   if(Double.isFinite(sampleSonar))j.put("sonar",sampleSonar);if(Double.isFinite(sampleVoltage))j.put("voltage",sampleVoltage);
+   if(Double.isFinite(rpmL)&&Double.isFinite(rpmR))j.put("rpm",new JSONArray().put(rpmL).put(rpmR)).put("rpmAge",sampleNow-sampleRpmAt);
    PoseSample p=pose;j.put("tracking",p!=null&&t-p.time<700).put("depthSupported",depthSupported);
    if(p!=null)j.put("pose",new JSONObject().put("x",p.x).put("z",p.z).put("yaw",p.yaw)).put("poseAge",Math.max(0,t-p.time));
    DepthSample d=depth;if(d!=null&&d.id!=lastDepthSent&&t-d.time<1600){j.put("depthId",d.id).put("depthAge",Math.max(0,t-d.time)).put("points",d.points);lastDepthSent=d.id;}

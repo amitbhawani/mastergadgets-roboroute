@@ -15,7 +15,7 @@ function timedSensor(value,age,previous,previousAt,t,sameLink){
 const BATTERY_TTL=1500;
 export class RobotEngine{
  constructor({now=()=>performance.now(),send=()=>{},live=true,store=null}={}){
-  Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.nearSeen=false;this.sonarVerified=false;this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.benchUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.routes={};this.record=null;this.run=null;this.location='unknown';this.status='Connect the Huawei robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.cap=LIMIT;
+  Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.nearSeen=false;this.sonarVerified=false;this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.benchUntil=0;this.floorCheckUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.routes={};this.record=null;this.run=null;this.location='unknown';this.status='Connect the Huawei robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.cap=LIMIT;
  }
  // A timed-out owner must be visibly released, even while already disarmed.
  // Expire before validating ANY motion/claim/heartbeat, not just on the periodic tick.
@@ -90,19 +90,46 @@ export class RobotEngine{
   else{check(mode==='floor','Invalid mode.');check(['direction','stop','loss','sonar','clear'].every(k=>checks[k]===true),'Complete physical stop and sonar checks.');check(this.floorHealthy()&&this.tracking&&this.phone.sonar>=CLEAR,'Live tracking, verified sonar, sufficient battery and clear path required.');this.bench=false;this.cap=LIMIT;}
   this.armed=true;this.status=this.bench?'Lifted-wheel test ready · 30 seconds.':'Supervised floor driving enabled.';this.tone++;
  }
+ // An explicit start is the only path that can reclaim and clear a stop.
+ // A latched bumper, stale telemetry, or another controller never becomes an arm.
+ startDrive(id,checks,mode='floor'){
+  this.expireOwner();check(!this.owner||this.owner===id,'Another controller is active. Release it first.');
+  check(!this.armed&&this.mode==='idle','Stop the current motion first.');
+  check(this.connected&&this.phone?.usb&&this.phone.board==='RTR_520','Connect the Huawei and RTR-520 USB first.');
+  check(!this.phone.bumper,'Bumper event: inspect the robot and tap Enable control on Huawei.');
+  check(this.phone.enabled,'On Huawei tap Enable control after inspecting the robot.');
+  check(!this.batteryProblem(),this.batteryProblem());
+  check(checks?.physical===true,'Confirm the physical power-stop operator.');
+  check(mode==='floor'||mode==='bench'||mode==='floor-check','Invalid drive mode.');
+  if(mode==='bench')check(checks.lifted===true,'Securely raise all wheels before bench test.');
+  else{
+   check(['direction','stop','loss','sonar','clearArea'].every(k=>checks[k]===true),'Complete the one-time physical checks first.');
+   check(this.sonarVerified,'Sonar check: place an object 20–30 cm ahead, then remove it beyond 60 cm.');
+   check(this.tracking&&this.floorHealthy(),'Live tracking, sonar and sufficient battery required.');
+   check(this.phone.sonar>=(mode==='floor-check'?100:CLEAR),mode==='floor-check'?'Need at least 1 m clear in front for the short braking test.':'Clear the path in front of the robot.');
+   if(mode==='floor')check(checks.clear===true,'Verify actual floor braking before normal driving.');
+  }
+  this.claim(id);if(this.locked)this.reset(id); 
+  if(mode==='floor-check'){
+   // One deliberate 250-ms forward pulse using the ordinary phone floor watchdog.
+   // No hold-repeat, route recording, or autonomous state is allowed in this mode.
+   this.armed=true;this.bench=false;this.mode='floor-check';this.cap=LIMIT;this.floorCheckUntil=this.now()+250;
+   this.cmd={l:LIMIT,r:LIMIT};this.holdUntil=this.floorCheckUntil;this.status='Short supervised floor test — observe physical stopping.';this.transmit(true);
+  }else this.arm(id,mode,checks);
+ }
  setGeometry(id,radius){this.own(id);check(!this.armed&&this.mode==='idle'&&!Object.keys(this.routes).length,'Set robot footprint before teaching.');check(finite(radius,.22,.65),'Enter the measured enclosing radius between 22 and 65 cm.');this.grid.radius=radius;}
  manual(id,l,r,seq){this.own(id);check(this.armed&&!this.locked&&this.hardware()&&['idle','recording'].includes(this.mode),'Enable manual driving first.');check(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq,'Old control event.');this.lastDriveSeq=seq;check(finite(l,-this.cap,this.cap)&&finite(r,-this.cap,this.cap),'Invalid command.');
   if(this.bench){const problem=this.batteryProblem();if(problem){this.stop(problem,true);throw Error(problem);}}
   if(!this.bench){check(this.floorHealthy()&&this.tracking&&this.phone.sonar>=CLEAR,'Path blocked or telemetry unavailable.');}
   this.cmd={l,r};this.holdUntil=this.now()+300;this.transmit(true);
  }
- release(id,seq){this.own(id);if(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq){this.lastDriveSeq=seq;if(['idle','recording'].includes(this.mode)){this.cmd={...ZERO};this.transmit(true);}}}
+ release(id,seq){this.own(id);if(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq){this.lastDriveSeq=seq;if(this.mode==='floor-check'){this.stop('Floor check cancelled — stopped.',false);}else if(['idle','recording'].includes(this.mode)){this.cmd={...ZERO};this.transmit(true);}}}
  begin(id,slot){this.own(id);check(this.armed&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&this.tracking&&this.floorHealthy()&&slots.includes(slot),'Enable floor driving and wait for tracking.');const other=slot==='kitchen'?'home':'kitchen',existing=this.routes[other];if(existing)check(dist(existing.points.at(-1),this.pose)<.45&&Math.abs(wrap(existing.points.at(-1).yaw-this.pose.yaw))<Math.PI,'Start at the correct endpoint.');this.record={slot,points:[{...this.pose}],started:this.now()};this.grid.markTraversed(this.pose,this.now());this.mode='recording';this.status='Recording spatial waypoints. Drive manually.';}
  save(id){this.own(id);check(this.mode==='recording'&&this.record&&this.tracking,'No active tracked route.');this.cmd={...ZERO};this.transmit(true);let {slot,points}=this.record;points=[...points,{...this.pose}];check(validateRoute(points),'Move at least 60 cm with valid tracking before saving.');const routes={...this.routes,[slot]:{points,session:this.session}};this.store?.save(this.session,routes,this.grid);this.routes=routes;this.record=null;this.mode='idle';this.location=slot;this.status=slot==='kitchen'?'Kitchen route saved. Turn and teach Come Back.':'Return route saved.';this.tone++;}
  mission(id,slot){this.own(id);check(this.armed&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&this.floorHealthy()&&this.tracking&&this.depthFresh,'Floor driving, live depth, and tracking are required.');const route=this.routes[slot];check(route?.session===this.session&&validateRoute(route.points),'Teach this direction first.');check(dist(route.points[0],this.pose)<=.35&&Math.abs(wrap(route.points[0].yaw-this.pose.yaw))<=.55,'Place robot at the recorded starting point and heading.');
   this.run={slot,points:route.points,index:1,started:this.now(),planAt:-Infinity,stallAt:this.now(),stallPose:{...this.pose},blockedAt:null};this.mode='mission';this.location='unknown';this.status='Navigating to '+(slot==='kitchen'?'kitchen':'living room')+'.';this.tone++;this.transmit(true);
  }
- stop(msg='Emergency stop. Inspect robot.',latch=true){this.cmd={...ZERO};this.armed=false;this.bench=false;this.record=null;this.run=null;this.planned=[];this.mode='idle';this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);}
+ stop(msg='Emergency stop. Inspect robot.',latch=true){this.cmd={...ZERO};this.armed=false;this.bench=false;this.floorCheckUntil=0;this.record=null;this.run=null;this.planned=[];this.mode='idle';this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);}
  reset(id){this.own(id);check(this.mode==='idle'&&!this.armed&&!this.phone?.bumper,'Inspect robot and clear at phone first.');this.locked=false;this.status='Stop cleared. Enable control when ready.';}
  aux(id,v){this.own(id);if(v.light!==undefined){check(finite(v.light,0,1),'Invalid light level.');this.light=v.light;}if(typeof v.sound==='boolean')this.sound=v.sound;if(v.tone===true)this.tone++;this.transmit(true);}
  transmit(force=false){const now=this.now();if(!force&&now-this.lastTx<100)return;this.lastTx=now;let c=this.armed?this.cmd:ZERO;this.send({type:'command',seq:++this.txSeq,l:c.l,r:c.r,mode:this.armed?(this.bench?'bench':this.mode==='mission'||this.mode==='blocked'?'auto':'floor'):'disarmed',indicator:c.l>c.r+.1?1:c.r>c.l+.1?-1:0,front:this.light,back:motion(c)?Math.max(.25,this.light*.4):.15,status:this.locked?'stop':this.mode==='recording'?'record':this.mode==='mission'?'mission':this.mode==='blocked'?'blocked':this.armed?'ready':'idle',tone:this.sound?this.tone:0});}
@@ -112,6 +139,7 @@ export class RobotEngine{
   if(this.armed&&this.bench){const problem=this.batteryProblem();if(problem)this.stop(problem,true);}
   if(this.armed&&this.bench&&t>this.benchUntil)this.stop('Lifted-wheel test ended.',false);
   if(this.armed&&!this.bench&&(!this.floorHealthy()||!this.tracking))this.stop(this.batteryProblem()||'Live telemetry or tracking lost — stopped.',true);
+  if(this.armed&&this.mode==='floor-check'){if(this.phone.sonar<CLEAR){this.stop('Obstacle close — stopped.',true);return;}if(t>=this.floorCheckUntil){this.stop('Floor pulse finished — verify the robot stopped safely.',false);return;}}
   if(this.armed&&!this.bench&&['idle','recording'].includes(this.mode)&&motion(this.cmd)&&(t>this.holdUntil||this.phone.sonar<CLEAR)){
    this.cmd={...ZERO};if(this.phone.sonar<CLEAR){this.stop('Obstacle close — stopped.',true);return;}
   }

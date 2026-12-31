@@ -2,12 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
-out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC4.zip}"
+out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC5.zip}"
 mkdir -p "$(dirname "$out")"
 out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-name=RoboRoute-Mac-Update-v2.0-RC4
+name=RoboRoute-Mac-Update-v2.0-RC5
 dir="$work/$name"
 mkdir -p "$dir/payload"
 cp -p scripts/Update-and-Start.command "$dir/"
@@ -21,8 +21,8 @@ cat > "$dir/START-HERE.txt" <<'TXT'
 3. Double-click Update-and-Start.command. If asked, select your existing RoboRoute folder.
 4. Open http://localhost:8081 and enter the new three-digit access code.
 5. On Huawei, reconnect using the saved pairing URL; no APK reinstall.
-6. Wait for USB connected, then select Take control if not already active, Clear stop if latched.
-Do not enable floor drive until hardware checks pass.
+6. Wait for USB connected and tap Enable control on the existing Huawei RC2 app. Click Start driving on Mac; follow the displayed instructions.
+Confirm checks only after physically performing them. Use the short first-time floor brake pulse only on a clear floor with a power cutoff operator.
 Hide preview stops Mac image fetching only. Phone tracking and streaming remain active.
 TXT
 rm -f "$out"
