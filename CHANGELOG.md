@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-rc.11 — matched 80% RC manual command
+
+- Actual owner reports no floor motion below 80%; remove RC10's encoder-driven 30% hold and learned reduced ceiling. Ramp 65% → 72.5% → 80% with held input. Do not confuse PWM with actual ground speed.
+- Mac and Android RC frame limits both accept 80%; new capability flag prevents mixed-version 80% operation. Protected floor/auto remain capped at 65%, with obstacle protection unchanged.
+- Retain physical overspeed, deadman, emergency, battery, bumper, tracking and connection watchdogs. Supervised RC only; physical acceptance still pending.
+
 ## 2.0.0-rc.10 — Mac-only RC power stabilisation
 
 - Live RC9 captured repeating cycle 30% → 43% → 62% → 0% and speed governor, despite already measured wheel rotation at 30%. RC now holds the working power while motion is measured, ramping slowly only while stationary. Short overspeed cuts power immediately and learns a lower ceiling; sustained overspeed still latches.

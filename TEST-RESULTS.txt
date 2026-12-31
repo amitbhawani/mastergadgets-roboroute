@@ -1,2 +1,2 @@
-RoboRoute 2.0.0-rc.10 — 2026-12-31
-55 Node tests passed locally. Live prior RC9 dashboard captured 30/43/62/0 percent and speed governor. Regression demonstrates 40 held samples at 30% with moving encoder data, lower power ceiling after transient overspeed, and distinct input expiry without longer deadman. RC9 Android unchanged; physical continuous driving pending.
+RoboRoute 2.0.0-rc.11 — 2026-12-31
+58 Node tests passed locally. Held keyboard and HTTP/WebSocket mock-phone tests verify the 80% RC request, ramp to 80%, sustained command and immediate release to zero. Previous RC9 phone capability rejected. Motor stall and confirmed physical overspeed latch remain; protected floor modes remain capped at 65%. Android debug APK build and signature verification scheduled in CI. Actual sustained hardware driving, braking and route operation are unverified.

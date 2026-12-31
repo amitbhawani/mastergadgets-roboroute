@@ -20,13 +20,17 @@ test('real localhost HTTP + WebSocket mock Android: authorization, live motor ou
  const ws=new WebSocket('ws://127.0.0.1:'+port+'/robot/'+key),received=[];t.after(()=>ws.terminate());ws.on('message',d=>received.push(JSON.parse(d)));await once(ws,'open');
  const otherWs=new WebSocket('ws://127.0.0.1:'+port+'/robot/'+key);assert.match((await once(otherWs,'error'))[0].message,/403/);
  await act('claim');let seq=0,sonar=25;
- const report=()=>ws.send(JSON.stringify({type:'telemetry',session:'1'.repeat(32),seq:++seq,usb:true,enabled:true,board:'RTR_520',parts:['v','s','i','b','wf','wb','lf','lb','ls'],sonar,sonarAge:0,sonarSample:seq,voltage:12,voltageAge:0,low:9,tracking:true,pose:{x:0,z:0,yaw:0},poseAge:0,depthSupported:true,depthId:seq,depthAge:0,points:Array.from({length:40},(_,i)=>[i*.15,0,'floor']),phoneBattery:80,bumper:false}));
+ const report=()=>ws.send(JSON.stringify({type:'telemetry',session:'1'.repeat(32),seq:++seq,usb:true,enabled:true,board:'RTR_520',parts:['v','s','i','b','wf','wb','lf','lb','ls'],sonar,sonarAge:0,sonarSample:seq,voltage:12,voltageAge:0,low:9,tracking:true,pose:{x:0,z:0,yaw:0},poseAge:0,depthSupported:true,depthId:seq,depthAge:0,points:Array.from({length:40},(_,i)=>[i*.15,0,'floor']),phoneBattery:80,bumper:false,rcManualSupported:true,rcPower80Supported:true,rpm:[100,100],rpmAge:0}));
  report();await wait(async()=>(await state()).nearSeen);sonar=150;report();await wait(async()=>(await state()).sonarVerified);
  const telemetry=setInterval(report,100);t.after(()=>clearInterval(telemetry));
  await act('heartbeat');await act('arm',{mode:'floor',checks});await act('manual',{l:.65,r:.65,seq:1});await wait(()=>received.some(x=>Math.abs(x.l-.30)<1e-9&&x.mode==='floor'));await act('release',{seq:2});await wait(()=>received.at(-1)?.l===0);
+ await act('stop');await act('start-drive',{mode:'rc',checks:{...checks,clearArea:true}});
+ for(let n=3;n<15;n++){await act('heartbeat');await act('manual',{l:.8,r:.8,seq:n});await sleep(110);}
+ assert.equal(received.at(-1).mode,'rc');assert.equal(received.at(-1).l,.8);assert.equal(received.at(-1).r,.8);assert.equal((await state()).armed,true);
+ await act('release',{seq:15});await wait(()=>received.at(-1)?.l===0);await act('stop');
  await act('claim',{id:'b'.repeat(32)},400);
  await act('release-owner');await act('claim',{id:'b'.repeat(32)});assert.equal((await state()).armed,false);
- await act('arm',{id:'b'.repeat(32),mode:'floor',checks});await act('manual',{id:'b'.repeat(32),l:.65,r:.65,seq:1});
+ await act('reset',{id:'b'.repeat(32)});await act('arm',{id:'b'.repeat(32),mode:'floor',checks});await act('manual',{id:'b'.repeat(32),l:.65,r:.65,seq:1});
  clearInterval(telemetry);await wait(async()=>!(await state()).armed);assert.equal(received.at(-1).l,0);assert.equal((await state()).locked,true);
  ws.terminate();await wait(async()=>!(await state()).connected);
 });

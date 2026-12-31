@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {RobotEngine} from '../engine.mjs';
 const id='a'.repeat(32),other='b'.repeat(32),session='1'.repeat(32),all={physical:true,lifted:true,direction:true,stop:true,loss:true,sonar:true,clear:true};
 function fixture(){
- let clock=0,seq=0,pose={x:0,z:0,yaw:0},sonar=25,voltage=12,voltageAge=0,sonarAge=0,enabled=true,usb=true,bumper=false,tracking=true,depth=true,rcManualSupported=false,rpm=[0,0],sid=session;
+ let clock=0,seq=0,pose={x:0,z:0,yaw:0},sonar=25,voltage=12,voltageAge=0,sonarAge=0,enabled=true,usb=true,bumper=false,tracking=true,depth=true,rcManualSupported=false,rcPower80Supported=true,rpm=[0,0],sid=session;
  const sent=[],e=new RobotEngine({now:()=>clock,send:c=>sent.push(c)});e.claim(id);e.newPhone();
- const report=(points=Array.from({length:24},(_,i)=>[5+i*.15,5,'floor']))=>e.report({seq:++seq,session:sid,enabled,usb,board:'RTR_520',parts:['s','v','b','lf','lb','ls','i','wf','wb'],sonar,sonarSample:seq,sonarAge,voltage,voltageAge,low:9,rpm,rpmAge:0,bumper,tracking,pose,poseAge:0,depthSupported:depth,depthId:seq,depthAge:0,points,phoneBattery:80,rcManualSupported});
+ const report=(points=Array.from({length:24},(_,i)=>[5+i*.15,5,'floor']))=>e.report({seq:++seq,session:sid,enabled,usb,board:'RTR_520',parts:['s','v','b','lf','lb','ls','i','wf','wb'],sonar,sonarSample:seq,sonarAge,voltage,voltageAge,low:9,rpm,rpmAge:0,bumper,tracking,pose,poseAge:0,depthSupported:depth,depthId:seq,depthAge:0,points,phoneBattery:80,rcManualSupported,rcPower80Supported});
  const step=(ms,updates=true,heart=true)=>{for(let i=0;i<ms;i+=50){clock+=Math.min(50,ms-i);if(updates)report();if(heart){try{e.heartbeat(id);}catch{}}e.tick();}};
- const set=v=>{if(v.pose)pose=v.pose;if(v.sonar!==undefined)sonar=v.sonar;if(v.voltage!==undefined)voltage=v.voltage;if(v.voltageAge!==undefined)voltageAge=v.voltageAge;if(v.sonarAge!==undefined)sonarAge=v.sonarAge;if(v.enabled!==undefined)enabled=v.enabled;if(v.usb!==undefined)usb=v.usb;if(v.bumper!==undefined)bumper=v.bumper;if(v.tracking!==undefined)tracking=v.tracking;if(v.depth!==undefined)depth=v.depth;if(v.rcManualSupported!==undefined)rcManualSupported=v.rcManualSupported;if(v.rpm!==undefined)rpm=v.rpm;if(v.session)sid=v.session;report();};
+ const set=v=>{if(v.pose)pose=v.pose;if(v.sonar!==undefined)sonar=v.sonar;if(v.voltage!==undefined)voltage=v.voltage;if(v.voltageAge!==undefined)voltageAge=v.voltageAge;if(v.sonarAge!==undefined)sonarAge=v.sonarAge;if(v.enabled!==undefined)enabled=v.enabled;if(v.usb!==undefined)usb=v.usb;if(v.bumper!==undefined)bumper=v.bumper;if(v.tracking!==undefined)tracking=v.tracking;if(v.depth!==undefined)depth=v.depth;if(v.rcManualSupported!==undefined)rcManualSupported=v.rcManualSupported;if(v.rcPower80Supported!==undefined)rcPower80Supported=v.rcPower80Supported;if(v.rpm!==undefined)rpm=v.rpm;if(v.session)sid=v.session;report();};
  report();step(100);set({sonar:150});step(100);return{e,sent,step,set,report};
 }
 test('arm floor requires actual sonar near/far, fresh hardware and physical checks',()=>{const f=fixture();assert.equal(f.e.sonarVerified,true);assert.throws(()=>f.e.arm(id,'floor',{}));f.e.arm(id,'floor',all);assert.equal(f.e.armed,true);});
@@ -176,12 +176,12 @@ test('explicit supervised RC mode clears a sonar-only latch, ignores sonar and s
  e.stop();assert.equal(e.rcManual,false);assert.equal(f.sent.at(-1).mode,'disarmed');
 });
 test('RC never arms previous Android builds or with missing live tracking, battery, bumper, or supervision',()=>{
- for(const blocker of [{rcManualSupported:false},{tracking:false},{voltage:8.9},{bumper:true},{usb:false}]){
+ for(const blocker of [{rcPower80Supported:false},{rcManualSupported:false},{tracking:false},{voltage:8.9},{bumper:true},{usb:false}]){
   const f=fixture();f.set({rcManualSupported:true,...blocker});assert.throws(()=>f.e.startDrive(id,rcChecks,'rc'));assert.equal(f.e.armed,false);
  }
 });
 test('RC mode stops upon bumper, USB, battery, phone control, tracking, or controller loss; sonar cannot rearm it',()=>{
- for(const blocker of [{bumper:true},{usb:false},{voltage:8.9},{enabled:false},{tracking:false},{rcManualSupported:false}]){
+ for(const blocker of [{bumper:true},{usb:false},{voltage:8.9},{enabled:false},{tracking:false},{rcManualSupported:false},{rcPower80Supported:false}]){
   const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:35});e.startDrive(id,rcChecks,'rc');e.manual(id,.65,.65,1);f.set(blocker);f.step(100);assert.equal(e.armed,false);assert.equal(e.rcManual,false);assert.equal(e.cmd.l,0);assert.throws(()=>e.manual(id,.65,.65,2));
  }
  const f=fixture();f.set({rcManualSupported:true});f.e.startDrive(id,rcChecks,'rc');f.e.manual(id,.65,.65,1);f.step(1200,true,false);assert.equal(f.e.armed,false);
@@ -191,20 +191,36 @@ test('RC mode cannot record, resume or dispatch routes even when sonar clears, a
  e.stop();f.set({sonar:35});assert.throws(()=>e.startDrive(id,{...all,clearArea:true},'floor'));assert.equal(e.armed,false);
 });
 
-test('RC stops ramping to 65% once the wheels are already turning at 30%; sustained hold remains nonzero',()=>{
- const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:35});e.startDrive(id,rcChecks,'rc');e.manual(id,.65,.65,1);assert.ok(Math.abs(e.cmd.l-.30)<1e-9);
- f.set({rpm:[133,153]});
- for(let i=2;i<42;i++){f.step(100);e.manual(id,.65,.65,i);assert.ok(Math.abs(e.cmd.l-.30)<1e-9);assert.equal(e.armed,true);}
- e.release(id,42);assert.equal(e.cmd.l,0);
+test('RC reaches and maintains 80% on held arrows regardless of reported encoder motion; release stops immediately',()=>{
+ const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:35,rpm:[133,153]});e.startDrive(id,rcChecks,'rc');
+ assert.throws(()=>e.manual(id,.9,.9,1));
+ e.manual(id,.8,.8,2);assert.ok(Math.abs(e.cmd.l-.65)<1e-9);
+ for(let i=3;i<42;i++){f.step(100);e.manual(id,.8,.8,i);if(i>=4)assert.ok(Math.abs(e.cmd.l-.8)<1e-9);assert.equal(e.armed,true);}
+ assert.equal(f.sent.at(-1).mode,'rc');assert.equal(f.sent.at(-1).l,.8);
+ e.release(id,42);assert.equal(e.cmd.l,0);assert.equal(f.sent.at(-1).l,0);
+ e.manual(id,-.8,.8,43);f.step(100);e.manual(id,-.8,.8,44);f.step(100);e.manual(id,-.8,.8,45);
+ assert.deepEqual(e.cmd,{l:-.8,r:.8});e.release(id,46);assert.equal(e.cmd.l,0);
 });
-test('RC transient overspeed cuts power immediately, then resumes with lower learned ceiling rather than repeating full ramp',()=>{
- const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:35});e.startDrive(id,rcChecks,'rc');e.manual(id,.65,.65,1);
- for(let i=2;i<=10;i++){f.step(250);e.manual(id,.65,.65,i);}
- const before=e.cmd.l;assert.ok(before>.45);
+test('RC reaches 80% even when encoders initially read zero, retains stall protection',()=>{
+ const f=fixture(),e=f.e;f.set({rcManualSupported:true,rpm:[0,0]});e.startDrive(id,rcChecks,'rc');
+ for(let i=1;i<=3;i++){e.manual(id,.8,.8,i);f.step(100);}
+ assert.equal(e.cmd.l,.8);assert.ok(e.armed);
+ for(let i=4;i<=25&&e.armed;i++){e.manual(id,.8,.8,i);f.step(100);}
+ assert.equal(e.armed,false);assert.match(e.status,/Wheels not moving/);
+});
+test('RC caps transient speed immediately, but does not permanently reduce working power',()=>{
+ const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:35,rpm:[133,153]});e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);
+ for(let i=2;i<=5;i++){f.step(100);e.manual(id,.8,.8,i);}
+ assert.equal(e.cmd.l,.8);
  f.set({pose:{x:.045,z:0,yaw:0}});f.step(50);assert.equal(e.cmd.l,0);assert.equal(e.armed,true);
- const ceiling=e.rcCeiling;assert.ok(ceiling<before);
- for(let i=11;i<40;i++){f.step(150);e.manual(id,.65,.65,i);assert.ok(e.cmd.l<=ceiling+1e-9);assert.equal(e.armed,true);}
- e.release(id,40);assert.equal(e.cmd.l,0);
+ for(let i=6;i<18;i++){f.step(100);e.manual(id,.8,.8,i);}
+ assert.equal(e.cmd.l,.8);assert.equal(e.armed,true);
+ e.release(id,18);assert.equal(e.cmd.l,0);
+});
+test('RC confirmed physical overspeed remains a latched stop at 80% command',()=>{
+ const f=fixture(),e=f.e;f.set({rcManualSupported:true,rpm:[133,153]});e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);
+ for(let i=2;i<=12&&e.armed;i++){f.step(50);f.set({pose:{x:(i-1)*.08,z:0,yaw:0}});f.step(50);if(e.armed)e.manual(id,.8,.8,i);}
+ assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.equal(e.locked,true);assert.match(e.status,/Measured speed exceeded/);
 });
 test('RC status distinguishes expired hold input from sensor governor without extending the deadman deadline',()=>{
  const f=fixture(),e=f.e;f.set({rcManualSupported:true});e.startDrive(id,rcChecks,'rc');e.manual(id,.65,.65,1);f.step(350);assert.equal(e.cmd.l,0);assert.match(e.speedGovernor,/input expired/);assert.ok(e.armed);

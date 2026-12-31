@@ -10,6 +10,7 @@ permissions:
   contents: read
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'Publish RoboRoute RC9')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

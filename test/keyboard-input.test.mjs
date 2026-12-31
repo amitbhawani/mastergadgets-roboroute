@@ -36,3 +36,11 @@ test('unrelated key and pointer release cannot stop or replace held arrow; blur 
 test('no keyboard motion while editing, hidden, disabled or setup dialog is open',()=>{
  const h=harness();h.key('keydown','ArrowUp',{target:{closest:()=>true}});h.doc.hidden=true;h.key('keydown','ArrowUp');h.doc.hidden=false;h.buttons.up.disabled=true;h.key('keydown','ArrowUp');h.buttons.up.disabled=false;h.els.setup.open=true;h.key('keydown','ArrowUp');assert.equal(h.requests.length,0);
 });
+test('RC keyboard demand is 80% through repeats and all four directions',async()=>{
+ const h=harness();vm.runInContext('s.rcManual=true',h.context);
+ for(const [key,l,r] of [['ArrowUp',.8,.8],['ArrowDown',-.8,-.8],['ArrowLeft',-.8,.8],['ArrowRight',.8,-.8]]){
+  h.key('keydown',key);await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[l,r]);
+  for(const f of h.intervals.values())f();await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[l,r]);
+  h.key('keyup',key);await h.flush();assert.equal(h.requests.at(-1).action,'release');
+ }
+});
