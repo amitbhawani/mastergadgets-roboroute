@@ -1,2 +1,2 @@
-RoboRoute 2.0.0-rc.11 — 2026-12-31
-58 Node tests passed locally. Held keyboard and HTTP/WebSocket mock-phone tests verify the 80% RC request, ramp to 80%, sustained command and immediate release to zero. Previous RC9 phone capability rejected. Motor stall and confirmed physical overspeed latch remain; protected floor modes remain capped at 65%. Android debug APK build and signature verification scheduled in CI. Actual sustained hardware driving, braking and route operation are unverified.
+RoboRoute 2.0.0-rc.12 — 2026-12-31
+61 Node tests passed locally, including Wi-Fi burst timing, confirmed overspeed retention, and tracking discontinuity evidence. Android anchor integration requires CI build and physical acceptance. Motor command remains 80% in supervised RC mode; actual floor movement, braking, tracking and autonomous delivery remain unverified.

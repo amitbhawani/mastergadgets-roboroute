@@ -24,8 +24,9 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private volatile double mountHeight=.25;
  private int texture=-1;private long lastPreview=0,lastDepthAt=0,lastDepthTs=-1,depthId=0,lastFrameTs=-1,lastFloorScanAt=0,lastLumaAt=0;
  private Float floorY=null;
+ private Anchor origin;
  SpatialCamera(RobotLink robot,Preview preview){this.robot=robot;this.preview=preview;}
- void configure(Session s,double height){session=s;mountHeight=height;floorY=null;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
+ void configure(Session s,double height){if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
  @Override public void onSurfaceCreated(GL10 gl,EGLConfig config){int[] t=new int[1];GLES20.glGenTextures(1,t,0);texture=t[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}
  @Override public void onSurfaceChanged(GL10 gl,int width,int height){GLES20.glViewport(0,0,width,height);}
  @Override public void onDrawFrame(GL10 gl){
@@ -41,21 +42,27 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
     if(show){lastPreview=t;byte[] jpg=toJpeg(image);if(jpg!=null){robot.jpeg(jpg);preview.show(jpg);}}
    }catch(NotYetAvailableException ignored){}}
    if(c.getTrackingState()!=TrackingState.TRACKING){robot.trackingLost();return;}
-   Pose p=c.getPose();float[] forward=p.rotateVector(new float[]{0,0,-1});
+   // ARCore world coordinates may change between frames. All pose, floor,
+   // and depth coordinates must be relative to a single tracked anchor.
+   Pose worldCamera=c.getPose();
+   if(origin==null)origin=s.createAnchor(Pose.makeTranslation(worldCamera.tx(),worldCamera.ty(),worldCamera.tz()));
+   if(origin.getTrackingState()!=TrackingState.TRACKING){robot.trackingLost();return;}
+   Pose worldToOrigin=origin.getPose().inverse();
+   Pose p=worldToOrigin.compose(worldCamera);float[] forward=p.rotateVector(new float[]{0,0,-1});
    if(Math.hypot(forward[0],forward[2])<.65){robot.trackingLost();return;}
    if(floorY!=null&&Math.abs(p.ty()-floorY-mountHeight)>.14){robot.trackingLost();return;}
    robot.setPose(new RobotLink.PoseSample(p.tx(),p.tz(),Math.atan2(forward[2],forward[0]),t));
-   if(t-lastDepthAt>=180)updateDepth(s,f,c,p,t);
+   if(t-lastDepthAt>=180)updateDepth(s,f,c,p,worldToOrigin,t);
 
   }catch(Exception e){robot.trackingLost();}
  }
- private void updateDepth(Session s,Frame f,Camera c,Pose pose,long now){
+ private void updateDepth(Session s,Frame f,Camera c,Pose pose,Pose worldToOrigin,long now){
   boolean supported=s.isDepthModeSupported(Config.DepthMode.AUTOMATIC);robot.setDepthSupported(supported);if(!supported){robot.depthState("unsupported");return;}
   // Select a tracked horizontal upward-facing plane close to the physically measured camera height.
   // A countertop/table cannot be treated as floor if its height disagrees with the mounting measurement.
   if(floorY==null){if(now-lastFloorScanAt<250)return;lastFloorScanAt=now;double min=.10;Float best=null;for(Plane plane:s.getAllTrackables(Plane.class)){
     if(plane.getTrackingState()!=TrackingState.TRACKING||plane.getType()!=Plane.Type.HORIZONTAL_UPWARD_FACING||plane.getSubsumedBy()!=null||plane.getExtentX()<.35||plane.getExtentZ()<.35)continue;
-    float py=plane.getCenterPose().ty();double err=Math.abs(pose.ty()-py-mountHeight);if(err<min){min=err;best=py;}
+    float py=worldToOrigin.compose(plane.getCenterPose()).ty();double err=Math.abs(pose.ty()-py-mountHeight);if(err<min){min=err;best=py;}
    }if(best!=null)floorY=best;
   }
   if(floorY==null){robot.depthState("floor-not-recognized");return;}

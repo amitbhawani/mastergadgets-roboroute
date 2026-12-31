@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-rc.12 — anchored camera motion and stop diagnostics
+
+- Live RC11 inspection confirmed a speed latch and a separate position jump. ARCore world coordinates can change between frames; use one tracked anchor for camera pose, floor height and depth point coordinates. Correct time intervals using Android monotonic capture timestamps, not packet-arrival times.
+- Retain 80% RC command, 0.65 m/s camera-speed stop, deadman, battery, bumper and connection interlocks. Do not claim actual ground speed is known solely from camera estimates.
+- Preserve the triggering speed, angular rate, displacement, sample duration, demand, encoder readings and sonar in last-motion-stop diagnostics.
+- Tests show a burst of Wi-Fi packets representing 0.4 m/s no longer produces a false overspeed; a real above-limit position change still stops. No hardware acceptance claim.
+
 ## 2.0.0-rc.11 — matched 80% RC manual command
 
 - Actual owner reports no floor motion below 80%; remove RC10's encoder-driven 30% hold and learned reduced ceiling. Ramp 65% → 72.5% → 80% with held input. Do not confuse PWM with actual ground speed.

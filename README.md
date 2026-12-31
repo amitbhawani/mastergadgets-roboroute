@@ -4,7 +4,7 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current release: v2.0.0-rc.11 — matched Mac and Android.** Supervised RC manual requests 80% motor power after a brief ramp, rather than limiting power using wheel RPM. Protected driving and autonomous limits are unchanged. Requires RC11 Android for RC manual. Physical acceptance pending; no child or unsupervised operation.
+**Current release: v2.0.0-rc.12 — corrected spatial reference and timing.** The owner observed RC11 overspeed and position jumps live. RC12 measures camera position relative to a tracked ARCore anchor and uses phone capture timestamps for motion estimates. It retains 80% maximum supervised RC command, physical-speed limit and other safeguards; captured stop measurements remain visible. Requires matched RC12 Android for RC manual. Actual physical acceptance remains pending.
 
 ## What it implements
 
