@@ -1,0 +1,87 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import os from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {WebSocketServer,WebSocket} from 'ws';
+import {RobotEngine} from './engine.mjs';
+import {Simulator} from './simulator.mjs';
+import {RouteStore} from './route-store.mjs';
+const root=path.dirname(fileURLToPath(import.meta.url)),args=process.argv.slice(2),sim=args.includes('--simulate'),port=Number(process.env.MG_PORT||8081),data=process.env.MG_DATA_DIR||path.join(root,'data');
+if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid port');
+fs.mkdirSync(data,{recursive:true,mode:0o700});
+const keyFile=path.join(data,'phone-key.txt');
+const key=fs.existsSync(keyFile)?fs.readFileSync(keyFile,'utf8').trim():crypto.randomBytes(24).toString('hex');
+if(!/^[0-9a-f]{48}$/.test(key))throw Error('Invalid private pairing key');
+if(!fs.existsSync(keyFile))fs.writeFileSync(keyFile,key+'\n',{mode:0o600,flag:'wx'});
+const pin=process.env.MG_PIN||crypto.randomBytes(4).toString('hex'),cookie=crypto.randomBytes(32).toString('hex');
+let bot=null,simulator=null,frame=null,frameAt=0,frameSeq=0;
+const engine=new RobotEngine({live:!sim,store:sim?null:new RouteStore(path.join(data,'live-routes.json')),send:c=>{
+ if(sim)simulator?.command(c);
+ else if(bot?.readyState===WebSocket.OPEN){if(bot.bufferedAmount>16384){bot.terminate();return;}bot.send(JSON.stringify(c));}
+}});
+if(sim){simulator=new Simulator(engine);simulator.start();}
+const privateIP=ip=>/^(?:127\.0\.0\.1|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test((ip||'').replace(/^::ffff:/,''))||ip==='::1';
+const auth=req=>String(req.headers.cookie||'').split(/;\s*/).includes('mg_session='+cookie);
+const send=(res,status,v,extra={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra});res.end(JSON.stringify(v));};
+const read=async req=>{if(!String(req.headers['content-type']).startsWith('application/json'))throw Error('JSON required.');let s='';for await(const b of req){s+=b;if(s.length>20000)throw Error('Request too large.');}return JSON.parse(s||'{}');};
+const attempts=new Map();
+function dispatch(a,id,v){
+ switch(a){
+ case 'claim':return engine.claim(id);case 'heartbeat':return engine.heartbeat(id);case 'release-owner':return engine.releaseOwner(id);
+ case 'arm':return engine.arm(id,v.mode,v.checks);case 'reset':return engine.reset(id);case 'stop':return engine.stop();
+ case 'geometry':return engine.setGeometry(id,v.radius);case 'manual':return engine.manual(id,v.l,v.r,v.seq);case 'release':return engine.release(id,v.seq);
+ case 'record':return engine.begin(id,v.slot);case 'save':return engine.save(id);case 'mission':return engine.mission(id,v.slot);case 'aux':return engine.aux(id,v);
+ case 'sim-obstacle':if(!sim)throw Error('Simulation only');engine.own(id);return simulator.obstacle(v.enabled===true);
+ default:throw Error('Unknown action.');
+ }
+}
+const server=http.createServer(async(req,res)=>{
+ try{
+  if(!privateIP(req.socket.remoteAddress)){send(res,403,{error:'Private LAN only'});return;}
+  const u=new URL(req.url,'http://local');
+  if(req.method==='GET'&&!u.pathname.startsWith('/api/')){
+   const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css'},f=files[u.pathname];if(!f){res.writeHead(404);res.end();return;}
+   res.writeHead(200,{'Content-Type':f.endsWith('.js')?'text/javascript; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'"});res.end(fs.readFileSync(path.join(root,'public',f)));return;
+  }
+  if(req.method==='POST'&&req.headers.origin&&req.headers.origin!=='http://'+req.headers.host){send(res,403,{error:'Cross-origin request blocked'});return;}
+  if(req.method==='POST'&&u.pathname==='/api/login'){
+   let a=attempts.get(req.socket.remoteAddress)||{n:0,t:Date.now()};if(Date.now()-a.t>60000)a={n:0,t:Date.now()};a.n++;attempts.set(req.socket.remoteAddress,a);
+   if(a.n>8){send(res,429,{error:'Try again in one minute.'});return;}
+   const v=await read(req);if(v.pin!==pin){send(res,401,{error:'Incorrect access code.'});return;}
+   attempts.delete(req.socket.remoteAddress);send(res,200,{ok:true},{'Set-Cookie':'mg_session='+cookie+'; HttpOnly; SameSite=Strict; Path=/'});return;
+  }
+  if(!auth(req)){send(res,401,{error:'Enter access code'});return;}
+  if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
+  if(req.method==='GET'&&u.pathname==='/api/camera'){if(!frame||Date.now()-frameAt>2000){res.writeHead(404);res.end();return;}res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(frame);return;}
+  if(req.method==='POST'&&u.pathname==='/api/action'){const {action,id,...v}=await read(req);dispatch(action,id,v);send(res,200,{ok:true});return;}
+  send(res,404,{error:'Not found'});
+ }catch(e){send(res,400,{error:String(e.message).slice(0,180)});}
+});
+const wss=new WebSocketServer({noServer:true,maxPayload:500000,perMessageDeflate:false});
+server.on('upgrade',(req,socket,head)=>{
+ if(sim||req.url!=='/robot/'+key||!privateIP(req.socket.remoteAddress)||req.headers.origin||bot){socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;}
+ wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));
+});
+wss.on('connection',ws=>{
+ if(bot){ws.terminate();return;}bot=ws;frame=null;engine.newPhone();console.log('Huawei robot link connected.');
+ let alive=true;ws.on('pong',()=>alive=true);const ping=setInterval(()=>{if(!alive){ws.terminate();return;}alive=false;ws.ping();},1000);
+ ws.on('message',(data,binary)=>{
+  if(binary){if(data.length>300&&data.length<300000&&data[0]===255&&data[1]===216&&data.at(-2)===255&&data.at(-1)===217){frame=Buffer.from(data);frameAt=Date.now();frameSeq++;}return;}
+  try{const v=JSON.parse(data.toString());if(v.type==='telemetry')engine.report(v);}
+  catch(e){console.warn('Invalid phone message; closing link.');ws.terminate();}
+ });
+ ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearInterval(ping);if(bot===ws){bot=null;frame=null;engine.disconnect();console.log('Robot link disconnected.');}});
+});
+const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
+server.listen(port,'0.0.0.0',()=>{
+ console.log('\nMG Delivery Robot V2.0 — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
+ let interfacesList=[];try{interfacesList=Object.values(os.networkInterfaces());}catch{}
+ for(const interfaces of interfacesList)for(const i of interfaces||[])if(i.family==='IPv4'&&!i.internal&&privateIP(i.address)){console.log('iPad: http://'+i.address+':'+port);if(!sim)console.log('Huawei pairing: ws://'+i.address+':'+port+'/robot/'+key);}
+ if(!interfacesList.length&&!sim)console.log('Huawei pairing: ws://MAC_WIFI_IP:'+port+'/robot/'+key);
+ console.log('Keep this private. No port forwarding. Physical stop operator required.');
+});
+let shutting=false;function shutdown(){if(shutting)return;shutting=true;clearInterval(timer);engine.stop('Server stopped.',true);simulator?.close();setTimeout(()=>{bot?.terminate();server.close();process.exit(0);},250).unref();}
+server.on('error',e=>{console.error(e.message);shutdown();});process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);process.on('uncaughtException',e=>{console.error(e);shutdown();});

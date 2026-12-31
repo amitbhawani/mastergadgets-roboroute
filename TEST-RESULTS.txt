@@ -1,0 +1,38 @@
+MG Delivery Robot V2.0 RC1 — verification scope
+Date: 2026-12-31
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> mg-delivery-robot-v2@2.0.0 test
+> node --test test/*.test.mjs
+
+✔ arm floor requires actual sonar near/far, fresh hardware and physical checks (17.585777ms)
+✔ manual deadman, emergency stop, stale sequence, cap (10.84235ms)
+✔ sonar, battery, USB and bumper interlocks stop (25.566465ms)
+✔ missed telemetry or lost controller lease stops (13.193169ms)
+✔ independent controller lease, release disarms (1.089567ms)
+✔ bench cannot record or run, caps at .8, times out (31.506776ms)
+✔ spatial record and playback use pose, new session invalidates routes (15.810309ms)
+✔ no fake arrival if map is unknown, mission blocks (2.303262ms)
+✔ real localhost HTTP + WebSocket mock Android: authorization, live motor output, timeout, iPad transfer, rejection (952.015107ms)
+✔ unknown space is never planned (1.68312ms)
+✔ known free corridor plans around obstacle, no corner cutting (19.858214ms)
+✔ a wall across all observed space is impassable (17.004415ms)
+✔ obstacle not erased by single sparse floor reading or taught footprint (1.121896ms)
+✔ validated metric poses and steering (1.33743ms)
+✔ atomic route storage restores exact coordinate session only, invalidation prevents reuse (11.987182ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1657.087396
+
+PASSED: Node source syntax, shell launcher syntax, static HTML/JS element ID checks.
+NOT VERIFIED: Android compilation (SDK/Gradle/JDK compiler unavailable in build environment). No APK generated.
+NOT VERIFIED: physical Huawei P30/RTR-520 hardware, firmware revision, telemetry, sound/LEDs, braking and obstacle handling.
+NOT VERIFIED: live Mac/iPad browser rendering (browser executable unavailable to test runner).
+The integration test uses a simulated Android WebSocket peer, not a real Android app/robot.
+Simulation is artificial; no commercial release or zero-bug certification.

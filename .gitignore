@@ -1,0 +1,22 @@
+# Local dependencies, builds and generated files
+node_modules/
+**/build/
+.gradle/
+**/.gradle/
+android/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+*.zip
+.DS_Store
+.idea/
+*.iml
+coverage/
+# NEVER publish local routes, pair tokens, credentials or telemetry.
+data/
+.env
+.env.*
+*.pem
+*.key
+*.log

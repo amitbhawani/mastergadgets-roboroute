@@ -1,0 +1,16 @@
+# Changelog
+
+## 2.0.0-rc.1 — 2026-12-31
+
+First public source pre-release of Master Gadgets RoboRoute.
+
+- Dedicated Android USB bridge and local Mac/iPad dashboard.
+- Spatial route recording, known-clear occupancy mapping and guarded A* replanning.
+- Firmware capability-gated telemetry, indicators, lights, and phone-generated status sounds.
+- Route archive scoped to a continuous AR session.
+- Controller lease and watchdogs; simulation isolated from physical hardware.
+- Fifteen automated software tests, including HTTP/WebSocket mock-peer integration.
+
+**Not yet verified:** Android build/install, actual RTR-520/Huawei P30 hardware, real-world navigation, real Mac/iPad browser rendering. No signed APK or commercial-grade safety certification. Earlier private experiments are not released because they used superseded connection mechanisms and are not current supported versions.
+
+Future versions will be maintained in this repository with separate Git tags, release notes, and test evidence.
