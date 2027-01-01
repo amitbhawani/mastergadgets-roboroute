@@ -4,7 +4,7 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current prerelease: v2.0.0-rc.14 — combined racing-style steering (Mac only).** Keep the working RC13 Android APK. Hold forward/reverse with left/right to drive a curve, or use the diagonal on-screen buttons. Straight and pivot commands retain their existing cap; full RC curves request 65% inner and 80% outer motor power. Direct RC now commands zero at or below 100 cm in front, including forward curves, and requires a fresh input to resume; the phone still independently stops at 45 cm. Real-world braking remains unverified. Protected route driving retains its own existing safeguards. See the [upstream control audit](docs/UPSTREAM-CONTROL-AUDIT.md).
+**Current prerelease: v2.0.0-rc.15 — persistent foreground phone connection.** Install the matching Mac and Android builds. The Huawei app automatically reconnects to its saved private pairing URL, retries USB, and becomes ready only after a fresh disarmed command and valid hardware data. Actual motion never resumes automatically: click Start driving on Mac after any lost link. A local STOP or bumper requires local inspection/reset. Direct RC retains 80% maximum motor command and combined steering. The default 100 cm front stop remains; 75 cm requires verified braking, and 125 cm is optional. The phone keeps its 45 cm independent stop. Keep the Android app foreground. Physical acceptance is pending.
 
 ## What it implements
 

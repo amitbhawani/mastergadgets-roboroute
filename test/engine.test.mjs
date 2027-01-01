@@ -254,3 +254,21 @@ test('Direct RC 100cm cutoff stops forward curves, requires a fresh release befo
  f.set({sonar:99});assert.deepEqual(e.cmd,{l:0,r:0});assert.throws(()=>e.manual(id,.8,.65,7),/100 cm/);
  e.manual(id,-.65,-.8,8);assert.ok(e.cmd.l<0&&e.cmd.r<0);e.release(id,9);
 });
+
+test('RC15 observed 98cm blocks default forward but 75cm requires explicit verified braking choice',()=>{
+ const f=fixture(),e=f.e;f.set({sonar:98});e.startDrive(id,rcChecks,'rc');
+ assert.throws(()=>e.manual(id,.8,.8,1),/100 cm/);assert.equal(e.armed,true);assert.equal(e.cmd.l,0);
+ e.release(id,2);e.stop();
+ assert.throws(()=>e.startDrive(id,{...rcChecks,frontStop:75},'rc'),/Verify actual stopping distance/);
+ e.startDrive(id,{...rcChecks,frontStop:75,shorterBrakingVerified:true},'rc');assert.equal(e.state().rcFrontStop,75);
+ e.manual(id,.8,.8,3);f.step(100);e.manual(id,.8,.8,4);f.step(100);e.manual(id,.8,.8,5);assert.equal(e.cmd.l,.8);
+ f.set({sonar:75});assert.equal(e.cmd.l,0);assert.equal(e.armed,true);assert.throws(()=>e.manual(id,.8,.8,6),/75 cm/);
+ e.release(id,7);e.manual(id,-.8,-.8,8);assert.ok(e.cmd.l<0);
+});
+test('RC15 lost link clears active drive and only new explicit Mac Start permits motion',()=>{
+ const f=fixture(),e=f.e;f.set({sonar:150});e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);
+ e.disconnect();assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
+ e.newPhone();f.report();assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
+ assert.throws(()=>e.manual(id,.8,.8,2));e.startDrive(id,rcChecks,'rc');assert.equal(e.cmd.l,0);
+ e.manual(id,.8,.8,3);assert.ok(e.cmd.l>0);
+});

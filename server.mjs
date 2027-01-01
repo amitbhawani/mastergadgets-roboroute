@@ -67,7 +67,7 @@ server.on('upgrade',(req,socket,head)=>{
 });
 wss.on('connection',ws=>{
  if(bot){ws.terminate();return;}bot=ws;frame=null;engine.newPhone();console.log('Huawei robot link connected.');
- let alive=true;ws.on('pong',()=>alive=true);const ping=setInterval(()=>{if(!alive){ws.terminate();return;}alive=false;ws.ping();},1000);
+ let alive=true;ws.on('pong',()=>alive=true);const ping=setInterval(()=>{if(!alive){ws.terminate();return;}alive=false;ws.ping();},4000);
  ws.on('message',(data,binary)=>{
   if(binary){if(data.length>300&&data.length<300000&&data[0]===255&&data[1]===216&&data.at(-2)===255&&data.at(-1)===217){frame=Buffer.from(data);frameAt=Date.now();frameSeq++;}return;}
   try{const v=JSON.parse(data.toString());if(v.type==='telemetry')engine.report(v);}
@@ -77,7 +77,7 @@ wss.on('connection',ws=>{
 });
 const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute V2.0 RC14 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute V2.0 RC15 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);

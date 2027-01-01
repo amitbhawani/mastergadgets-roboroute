@@ -1,3 +1,9 @@
+# RC15 — 2027-01-01
+- Fix foreground phone reconnect, persistent saved URL, retry with capped backoff, USB recovery, and readiness handshake after disarmed command. Keep motor watchdog and explicit local STOP/bumper latch; reconnect does not resume motion.
+- Live RC14 diagnosis: front sonar 98–99 cm with 100 cm cutoff, robot voltage 11.76 V. Retain 80% RC command, default 100 cm stop and selectable 75 cm (verified braking only)/125 cm.
+- Rename direct RC to Start driving; one confirmation per live page, route driving separate. Expose blocked clearance while remaining armed; no repeated connection taps for normal link loss.
+- Physical RC15 acceptance remains pending.
+
 # Changelog
 
 ## 2.0.0-rc.14 — combined steering and 100 cm forward stop
