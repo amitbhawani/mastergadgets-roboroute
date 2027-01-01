@@ -4,7 +4,7 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current prerelease: v2.0.0-rc.16 (Mac only) — shorter supervised indoor RC clearance.** Keep RC15 Android installed. Manual RC front clearance is preselected at 60 cm; 45, 60, and 75 cm require explicit confirmation of measured stopping distance, and 100/125 cm are available. Android's independent 45 cm fallback remains unchanged. If the local fallback triggers before the Mac, motion stops and requires a fresh Start. Normal Mac sonar blocks leave reverse/pivot available if clear. No automatic motion resume. RC retains 80% maximum motor command, combined steering, reconnect and all watchdogs. Actual braking at reduced clearance is not yet verified.
+**Current prerelease: v2.0.0-rc.17 (Mac only) — teach while driving normally.** Keep RC15 Android installed. Click Start driving, select the route, Record, drive, and Save route. Direct RC recording captures spatial waypoints with fresh tracking and sonar, without the artificial near/far sonar commissioning sequence. Prepare autonomous delivery after teaching; autonomous-only checks remain intact. Manual RC remains unchanged: 80% maximum motor command, 60 cm front clearance preselected (shorter than 100 cm requires measured braking verification), 45 cm independent phone fallback, bumpers, battery and link-loss protection. Physical autonomous acceptance remains pending.
 
 ## What it implements
 
@@ -65,4 +65,4 @@ If this project is useful, consider starring it, opening an issue with your hard
 
 RoboRoute's original source is available under the [MIT license](LICENSE); dependencies remain subject to their own licenses and terms.
 
-Direct RC manual mode requires fresh front sonar for forward motion and the Mac commands zero at or below 100 cm (phone backup: 45 cm). It does not provide turn/reverse collision avoidance or a measured speed limit. Operate unloaded, directly in sight, adult at physical power switch, no children, pets, stairs or obstacles nearby; hold an arrow to move and release to stop. It does not permit route teaching or automatic delivery. Protected driving remains sonar-interlocked.
+Direct RC manual mode requires fresh front sonar for forward motion and the Mac commands zero at or below the selected clearance (60 cm preselected; phone backup: 45 cm). It does not provide turn/reverse collision avoidance or a measured speed limit. Operate unloaded, directly in sight, adult at physical power switch, no children, pets, stairs or obstacles nearby; hold an arrow to move and release to stop. It permits supervised route teaching with valid tracking and sonar, not automatic delivery. Protected autonomous driving remains independently commissioned and sonar-interlocked.

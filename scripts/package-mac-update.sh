@@ -2,12 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
-out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC16.zip}"
+out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC17.zip}"
 mkdir -p "$(dirname "$out")"
 out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-name=RoboRoute-Mac-Update-v2.0-RC16
+name=RoboRoute-Mac-Update-v2.0-RC17
 dir="$work/$name"
 mkdir -p "$dir/payload"
 cp -p scripts/Update-and-Start.command "$dir/"
@@ -21,8 +21,8 @@ cat > "$dir/START-HERE.txt" <<'TXT'
 3. Double-click Update-and-Start.command. If asked, select your existing RoboRoute folder.
 4. Open http://localhost:8081 and enter the new three-digit access code.
 5. Keep RC15 Android installed. Open RoboRoute; it will reconnect to the saved Mac pairing URL and prepare USB automatically. If the URL was lost on reinstall, enter it once from Terminal.
-6. Wait for Robot connected and Ready on Mac. Click Start driving and verify the clear area/physical stop once. No phone tap needed for ordinary reconnects. A local phone STOP or bumper requires inspection and local reset. Protected route teaching remains separate.
-Hold forward/reverse plus left/right or a diagonal on-screen arrow to drive a curve. Release all directions to stop. The Mac cuts forward motor requests at the chosen front clearance (60 cm preselected; 45/60/75 cm require verified braking, 100/125 cm available), including curves; it does not resume forward until a fresh input. RC15 Android retains its 45 cm independent fallback. Actual stopping distance must be verified. Direct RC ramps to 80% maximum motor command, not a measured speed limit. It retains front sonar, bumpers, battery and deadman stops; camera tracking is informational. Protected route mode retains tracking and speed limits. Confirm checks only after physically performing them. Use the short first-time floor brake pulse only on a clear floor with a power cutoff operator.
+6. Wait for Robot connected and Ready on Mac. Click Start driving and verify the clear area/physical stop once. No phone tap needed for ordinary reconnects. A local phone STOP or bumper requires inspection and local reset. Select the route direction and click Record while direct RC is enabled, with live tracking and sonar. Save at the destination.
+Hold forward/reverse plus left/right or a diagonal on-screen arrow to drive a curve. Release all directions to stop. The Mac cuts forward motor requests at the chosen front clearance (60 cm preselected; 45/60/75 cm require verified braking, 100/125 cm available), including curves; it does not resume forward until a fresh input. RC15 Android retains its 45 cm independent fallback. Actual stopping distance must be verified. Direct RC ramps to 80% maximum motor command, not a measured speed limit. It retains front sonar, bumpers, battery and deadman stops; camera tracking is informational for ordinary manual drive and mandatory during route recording. Recording does not require near/far sonar commissioning. Prepare autonomous delivery separately after saving; it retains the physical commissioning, depth, sonar and speed checks. Confirm checks only after physically performing them. Use the short first-time floor brake pulse only on a clear floor with a power cutoff operator.
 RC7 Android can pause phone video encoding without pausing navigation tracking. Older APKs only hide Mac preview.
 TXT
 rm -f "$out"

@@ -33,7 +33,7 @@ function dispatch(a,id,v){
  switch(a){
  case 'claim':return engine.claim(id);case 'heartbeat':return engine.heartbeat(id);case 'release-owner':return engine.releaseOwner(id);
  case 'arm':return engine.arm(id,v.mode,v.checks);case 'start-drive':return engine.startDrive(id,v.checks,v.mode);case 'reset':return engine.reset(id);case 'stop':return engine.stop();
- case 'geometry':return engine.setGeometry(id,v.radius);case 'manual':return engine.manual(id,v.l,v.r,v.seq);case 'release':return engine.release(id,v.seq);
+ case 'finish-manual':return engine.finishManual(id);case 'geometry':return engine.setGeometry(id,v.radius);case 'manual':return engine.manual(id,v.l,v.r,v.seq);case 'release':return engine.release(id,v.seq);
  case 'record':return engine.begin(id,v.slot);case 'resume-record':return engine.resumeRecord(id);case 'discard-record':return engine.discardRecord(id);case 'save':return engine.save(id);case 'mission':return engine.mission(id,v.slot);case 'dispatch-delivery':return engine.dispatchMission(id,v.slot,v.checks);case 'aux':return engine.aux(id,v);
  case 'sim-obstacle':if(!sim)throw Error('Simulation only');engine.own(id);return simulator.obstacle(v.enabled===true);
  default:throw Error('Unknown action.');
@@ -77,7 +77,7 @@ wss.on('connection',ws=>{
 });
 const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute V2.0 RC16 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute V2.0 RC17 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);

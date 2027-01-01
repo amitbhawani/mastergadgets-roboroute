@@ -1,3 +1,9 @@
+# RC17 — 2027-01-01 (Mac only)
+- Record/resume/save spatial routes in the existing direct RC mode, without repeating near/far sonar commissioning while teaching. Require fresh tracking and sonar; pause and stop if either is lost, and invalidate the map/draft on a position jump.
+- Keep motor output, stop-on-release, bumper, USB, battery and network protection unchanged. Recording does not authorize autonomous drive.
+- Separate Prepare autonomous delivery from manual driving, after a route has been saved. It disarms stationary RC without latching an emergency stop and uses the existing protected setup. Autonomous commissioning, fresh depth and route start checks remain required.
+- Verified via software tests; physical recording and delivery remain unverified.
+
 # RC16 — 2027-01-01 (Mac only)
 - In direct RC, offer 45 and 60 cm clearances; preselect 60 cm in the dashboard, preserving 100 cm backend default for missing settings.
 - Explicit braking verification applies separately to any smaller clearance. RC15 Android's independent 45 cm stop, physical STOP/bumper, and link watchdogs remain.

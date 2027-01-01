@@ -187,9 +187,50 @@ test('Direct RC stops on bumper, USB, battery, phone control, capability or link
  }
  for(const [updates,heart] of [[false,true],[true,false]]){const f=fixture();f.e.startDrive(id,rcChecks,'rc');f.e.manual(id,.8,.8,1);f.step(1200,updates,heart);assert.equal(f.e.armed,false);}
 });
-test('RC mode cannot record, resume or dispatch routes even when sonar clears, and regular floor stays protected',()=>{
- const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:150});e.startDrive(id,rcChecks,'rc');assert.throws(()=>e.begin(id,'kitchen'));assert.throws(()=>e.resumeRecord(id));assert.throws(()=>e.dispatchMission(id,'kitchen',rcChecks));assert.throws(()=>e.mission(id,'kitchen'));
- e.stop();f.set({sonar:35});assert.throws(()=>e.startDrive(id,{...all,clearArea:true},'floor'));assert.equal(e.armed,false);
+test('RC can teach without sonar commissioning, but cannot start autonomous playback',()=>{
+ const f=fixture(),e=f.e;f.set({rcManualSupported:true,sonar:150});e.sonarVerified=false;e.nearSeen=false;
+ e.startDrive(id,rcChecks,'rc');assert.equal(e.state().teachingReady,true);assert.equal(e.commissioned,false);
+ e.begin(id,'kitchen');assert.equal(e.mode,'recording');e.manual(id,.8,.8,1);
+ for(let i=1;i<=8;i++){f.step(300);f.set({pose:{x:i*.1,z:0,yaw:0}});e.manual(id,.8,.8,i+1);}
+ assert.equal(f.sent.at(-1).mode,'direct');e.release(id,10);e.save(id);assert.ok(e.routes.kitchen.points.length>=3);assert.equal(e.sonarVerified,false);
+ assert.throws(()=>e.dispatchMission(id,'kitchen',rcChecks));assert.throws(()=>e.mission(id,'kitchen'));
+ e.finishManual(id);assert.equal(e.armed,false);assert.equal(e.locked,false);assert.throws(()=>e.dispatchMission(id,'kitchen',rcChecks));
+ assert.throws(()=>e.startDrive(id,{...all,clearArea:true},'floor'),/Sonar check/);
+});
+test('direct-teach to protected autonomous handoff follows recorded waypoints only after commissioning',()=>{
+ const f=fixture(),e=f.e;e.sonarVerified=false;e.nearSeen=false;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');
+ for(let i=1;i<=8;i++){f.step(300);f.set({pose:{x:i*.1,z:0,yaw:0}});}
+ e.save(id);e.finishManual(id);
+ for(let i=7;i>=0;i--){f.step(300);f.set({pose:{x:i*.1,z:0,yaw:0}});}
+ assert.throws(()=>e.dispatchMission(id,'kitchen',rcChecks));
+ f.set({sonar:25});f.step(100);f.set({sonar:150});f.step(300);assert.equal(e.sonarVerified,true);
+ e.startDrive(id,{...all,clearArea:true},'floor');
+ for(let i=-7;i<=15;i++)for(let j=-7;j<=7;j++)e.grid.add((i+.5)*.15,(j+.5)*.15,'floor',0);
+ e.dispatchMission(id,'kitchen',rcChecks);f.step(100);assert.equal(e.mode,'mission');assert.equal(f.sent.at(-1).mode,'auto');assert.ok(e.planned.length);
+ for(let i=1;i<=8&&e.run;i++){f.step(400);f.set({pose:{x:i*.1,z:0,yaw:0}});}
+ f.step(100);assert.equal(e.location,'kitchen');assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
+});
+test('RC recording pauses on lost tracking, stale sonar, bumper or USB and never resumes by itself',()=>{
+ for(const blocker of [{tracking:false},{sonarAge:999},{bumper:true},{usb:false}]){
+  const f=fixture(),e=f.e;e.sonarVerified=false;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');e.manual(id,.8,.8,1);
+  f.step(100);f.set(blocker);assert.equal(e.armed,false);assert.equal(e.locked,true);assert.equal(e.cmd.l,0);assert.ok(e.pausedRecord);assert.equal(e.record,null);
+  assert.throws(()=>e.resumeRecord(id));
+ }
+});
+test('RC teaching requires tracking and fresh sonar at start, and stationary commands before finishing manual',()=>{
+ const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');f.set({tracking:false});assert.equal(e.armed,true);assert.throws(()=>e.begin(id,'kitchen'));
+ f.set({tracking:true,sonarAge:999});assert.throws(()=>e.begin(id,'kitchen'));
+ f.set({sonarAge:0});e.manual(id,.8,.8,1);assert.throws(()=>e.begin(id,'kitchen'));assert.throws(()=>e.finishManual(id));e.release(id,2);
+ e.begin(id,'kitchen');assert.throws(()=>e.finishManual(id));
+});
+test('RC recording invalidates draft and stored routes on a camera position jump',()=>{
+ const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');e.manual(id,.8,.8,1);
+ f.step(100);f.set({pose:{x:2,z:0,yaw:0},captureTime:e.speedHistory.at(-1).t+100});
+ assert.equal(e.armed,false);assert.equal(e.locked,true);assert.equal(e.record,null);assert.equal(e.pausedRecord,null);assert.deepEqual(e.routes,{});
+});
+test('RC recording can resume the same paused route at its last pose after explicit start',()=>{
+ const f=fixture(),e=f.e;e.sonarVerified=false;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');f.step(300);f.set({pose:{x:.12,z:0,yaw:0}});e.stop();
+ assert.ok(e.pausedRecord);e.startDrive(id,rcChecks,'rc');e.resumeRecord(id);assert.equal(e.mode,'recording');assert.equal(e.pausedRecord,null);
 });
 
 test('RC reaches and maintains 80% on held arrows regardless of reported encoder motion; release stops immediately',()=>{

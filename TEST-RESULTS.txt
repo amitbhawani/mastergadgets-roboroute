@@ -1,2 +1,2 @@
-RoboRoute 2.0.0-rc.16 — 2027-01-01
-Live RC15 confirmed 72 cm sonar, 100 cm threshold and still-armed Direct RC. RC16 adds 45/60 cm options and verification per shorter clearance. Software verifies forward/curve stop at the selected limit and reverse after blocking. Keep RC15 Android; physical braking and end-to-end acceptance remain pending.
+RoboRoute 2.0.0-rc.17 — 2027-01-01
+User confirmed RC16 manual driving worked; live dashboard confirmed bumper latch and unavailable tracking after contact. RC17 separates manual teaching from autonomous commissioning. Tests cover direct RC recording with no sonar near/far ritual, tracked route saving, explicit disarm, protected autonomous gate, tracking/sonar/bumper/USB loss, paused draft and camera jump invalidation. Physical route capture, braking and autonomous completion remain pending. RC15 Android unchanged.
