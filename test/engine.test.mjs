@@ -272,3 +272,17 @@ test('RC15 lost link clears active drive and only new explicit Mac Start permits
  assert.throws(()=>e.manual(id,.8,.8,2));e.startDrive(id,rcChecks,'rc');assert.equal(e.cmd.l,0);
  e.manual(id,.8,.8,3);assert.ok(e.cmd.l>0);
 });
+
+test('RC16 shorter indoor clearances are opt-in with verified braking; 30 and disabled are rejected',()=>{
+ for(const stop of [45,60]){
+  const f=fixture(),e=f.e;f.set({sonar:72});
+  assert.throws(()=>e.startDrive(id,{...rcChecks,frontStop:stop},'rc'),/Verify actual stopping distance/);
+  e.startDrive(id,{...rcChecks,frontStop:stop,shorterBrakingVerified:true},'rc');
+  e.manual(id,.8,.65,1);assert.ok(e.cmd.l>0);
+  f.set({sonar:stop});assert.deepEqual(e.cmd,{l:0,r:0});assert.equal(e.armed,true);
+  e.release(id,2);e.manual(id,-.8,-.8,3);assert.ok(e.cmd.l<0);
+ }
+ for(const stop of [0,30,44]){
+  const f=fixture();assert.throws(()=>f.e.startDrive(id,{...rcChecks,frontStop:stop,shorterBrakingVerified:true},'rc'),/supported front clearance/);
+ }
+});

@@ -4,7 +4,7 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current prerelease: v2.0.0-rc.15 — persistent foreground phone connection.** Install the matching Mac and Android builds. The Huawei app automatically reconnects to its saved private pairing URL, retries USB, and becomes ready only after a fresh disarmed command and valid hardware data. Actual motion never resumes automatically: click Start driving on Mac after any lost link. A local STOP or bumper requires local inspection/reset. Direct RC retains 80% maximum motor command and combined steering. The default 100 cm front stop remains; 75 cm requires verified braking, and 125 cm is optional. The phone keeps its 45 cm independent stop. Keep the Android app foreground. Physical acceptance is pending.
+**Current prerelease: v2.0.0-rc.16 (Mac only) — shorter supervised indoor RC clearance.** Keep RC15 Android installed. Manual RC front clearance is preselected at 60 cm; 45, 60, and 75 cm require explicit confirmation of measured stopping distance, and 100/125 cm are available. Android's independent 45 cm fallback remains unchanged. If the local fallback triggers before the Mac, motion stops and requires a fresh Start. Normal Mac sonar blocks leave reverse/pivot available if clear. No automatic motion resume. RC retains 80% maximum motor command, combined steering, reconnect and all watchdogs. Actual braking at reduced clearance is not yet verified.
 
 ## What it implements
 

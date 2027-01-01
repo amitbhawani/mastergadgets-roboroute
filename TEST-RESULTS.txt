@@ -1,2 +1,2 @@
-RoboRoute 2.0.0-rc.15 — 2027-01-01
-Live RC14: phone offline initially; later connected, 98 cm sonar with 100 cm cutoff and 11.76 V robot battery. RC15 software checks test command replay prevention, configurable clearance, 80% hold, and zero on disconnect. Android compiled in release CI; actual hardware operation and braking must be checked.
+RoboRoute 2.0.0-rc.16 — 2027-01-01
+Live RC15 confirmed 72 cm sonar, 100 cm threshold and still-armed Direct RC. RC16 adds 45/60 cm options and verification per shorter clearance. Software verifies forward/curve stop at the selected limit and reverse after blocking. Keep RC15 Android; physical braking and end-to-end acceptance remain pending.

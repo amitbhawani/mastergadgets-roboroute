@@ -196,8 +196,8 @@ export class RobotEngine{
   check(mode==='floor'||mode==='bench'||mode==='floor-check'||mode==='rc','Invalid drive mode.');
   if(mode==='rc'){
    const cutoff=checks?.frontStop??RC_FRONT_STOP;
-   check([75,100,125].includes(cutoff),'Select a supported front clearance.');
-   check(cutoff>=RC_FRONT_STOP||checks?.shorterBrakingVerified===true,'Verify actual stopping distance before selecting 75 cm.');
+   check([45,60,75,100,125].includes(cutoff),'Select a supported front clearance.');
+   check(cutoff>=RC_FRONT_STOP||checks?.shorterBrakingVerified===true,'Verify actual stopping distance before selecting a shorter clearance.');
    check(checks?.physical===true&&checks?.clearArea===true&&checks?.direction===true&&checks?.stop===true&&checks?.loss===true,'Confirm supervised RC conditions and previously verified stop checks.');
    check(this.rcHealthy(),'Direct RC requires RC13 Android, fresh battery, bumper feature and USB.');
    this.claim(id);if(this.locked)this.reset(id);this.rcManual=true;this.armed=true;this.bench=false;this.cap=RC_LIMIT;this.rcFrontStop=cutoff;

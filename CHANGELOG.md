@@ -1,3 +1,8 @@
+# RC16 — 2027-01-01 (Mac only)
+- In direct RC, offer 45 and 60 cm clearances; preselect 60 cm in the dashboard, preserving 100 cm backend default for missing settings.
+- Explicit braking verification applies separately to any smaller clearance. RC15 Android's independent 45 cm stop, physical STOP/bumper, and link watchdogs remain.
+- A normal Mac front block keeps manual mode armed. 30 cm or disabled protection is not supported; real braking margin is unverified.
+
 # RC15 — 2027-01-01
 - Fix foreground phone reconnect, persistent saved URL, retry with capped backoff, USB recovery, and readiness handshake after disarmed command. Keep motor watchdog and explicit local STOP/bumper latch; reconnect does not resume motion.
 - Live RC14 diagnosis: front sonar 98–99 cm with 100 cm cutoff, robot voltage 11.76 V. Retain 80% RC command, default 100 cm stop and selectable 75 cm (verified braking only)/125 cm.
