@@ -73,3 +73,27 @@ test('stationary confirmation requires live marker and disarmed robot',t=>{
  const store=fixture(t),{e,report}=robot(store);report();e.armed=true;assert.throws(()=>e.confirmMap(id),/disarm/);e.armed=false;
  report({landmarkState:'landmark-anchor-paused',tracking:false,mapFrame:''});assert.throws(()=>e.confirmMap(id),/marker/);assert.equal(e.mapConfirmed,false);
 });
+
+test('RC23 draft with a single waypoint persists as draft only across new process and AR session',t=>{
+ const store=fixture(t),a=robot(store,A);a.report();a.e.confirmMap(id);
+ const checks={physical:true,clearArea:true,direction:true,stop:true,loss:true,frontStop:100};
+ a.e.startDrive(id,checks,'rc');a.e.begin(id,'kitchen');assert.equal(a.e.record.version,2);
+ assert.equal(store.loadDraft(A).points.length,1);a.e.stop();assert.equal(store.loadDraft(A).version,2);
+ const b=robot(store,B);b.report();assert.equal(b.e.pausedRecord.version,2);assert.equal(b.e.pausedRecord.session,B);assert.equal(b.e.pausedRecord.autoContinue,false);assert.equal(b.e.armed,false);
+ assert.throws(()=>b.e.save(id));b.e.confirmMap(id);assert.equal(b.e.state().pausedSaveReady,false);assert.throws(()=>b.e.save(id));
+ b.e.startDrive(id,checks,'rc');b.e.resumeRecord(id);
+ for(let i=0;i<7;i++)b.report({pose:{x:i*.13,z:0,yaw:0}},300);
+ b.e.save(id);assert.equal(b.e.selectedVersion,2);assert.equal(store.loadDraft(B),null);assert.equal(store.loadPersistent(HOME_FRAME,B,0).versions.length,2);
+ assert.ok(b.sent.every(c=>c.l===0&&c.r===0));
+});
+test('RC23 invalidated home frame archives draft instead of restoring it',t=>{
+ const store=fixture(t),{e,report}=robot(store);
+ report();e.confirmMap(id);e.startDrive(id,{physical:true,clearArea:true,direction:true,stop:true,loss:true,frontStop:100},'rc');e.begin(id,'kitchen');
+ assert.ok(store.loadDraft(B));report({mapFrame:'',landmarkState:'landmark-shifted',tracking:false});assert.equal(e.pausedRecord,null);assert.equal(store.loadDraft(B),null);
+ assert.ok(fs.readdirSync(path.dirname(store.file)).some(f=>f.includes('draft-home-v1.archived-')));
+});
+test('RC23 malformed and conflicting drafts cannot become valid routes',t=>{
+ const store=fixture(t);assert.throws(()=>store.saveDraft({version:1,slot:'kitchen',points:[{x:NaN,z:0,yaw:0}]}));
+ store.saveDraft({version:1,slot:'kitchen',points});const {e,report}=robot(store);report();
+ assert.equal(e.pausedRecord,null);assert.equal(e.routes.kitchen.points.length,3);
+});

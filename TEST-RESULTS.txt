@@ -1,3 +1,5 @@
+RC23: Live RC22 fixed home marker locked, tracking false (lens-height-mismatch), zero motor output and one V1 waypoint. Private backup created separately; no complete trajectory recovered. Software changes address stale floor-plane refinement, stationary recovery, draft checkpoint/reload, and explicit endpoint verification. Actual hardware recovery and autonomous replay must be tested.
+
 RC22: Observed RC21 live dashboard with V1 draft preserved, sonar 220 cm, tracking unavailable and camera-height disagreement. Regression checks verify obstacle hold, stale sonar and protected-floor interruption, stationary continuation without motor restart, paused endpoint save, explicit STOP, and no three-minute teaching timeout. Software verification only; physical route continuation pending.
 
 RC21: Live RC20 dashboard showed recognized landmark, then control expired during confirmation. Native confirmation blocked heartbeat; stationary confirm now atomically claims free lease, with no motion. Retest on physical dashboard after installing Mac update.

@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {Grid, finite, validateRoute} from './navigation.mjs';
+import {Grid, finite, validateRoute, validPose, dist} from './navigation.mjs';
 const SLOTS=['kitchen','home'];
 export const MAX_VERSIONS=40;
 export const HOME_FRAME='mg-home-landmark-v1';
+export function validDraft(a){return a?.format===1&&a.frame===HOME_FRAME&&SLOTS.includes(a.slot)&&Number.isSafeInteger(a.version)&&a.version>=1&&a.version<=MAX_VERSIONS&&Array.isArray(a.points)&&a.points.length>=1&&a.points.length<=1000&&a.points.every(validPose)&&a.points.slice(1).every((p,i)=>dist(p,a.points[i])<=1);}
+
 function reframe(versions,session){return versions.map(v=>({...v,routes:Object.fromEntries(Object.entries(v.routes).map(([k,r])=>[k,{...r,session}]))}));}
 function validRoutes(routes,session){
  if(!routes||typeof routes!=='object'||Array.isArray(routes))return null;
@@ -16,6 +18,11 @@ function validRoutes(routes,session){
 }
 export class RouteStore {
  constructor(file){this.file=file;}
+ get draftFile(){return this.file+'.draft-home-v1';}
+ loadDraft(session){try{const a=JSON.parse(fs.readFileSync(this.draftFile,'utf8'));return validDraft(a)?{slot:a.slot,version:a.version,points:a.points,session,autoContinue:false,pauseReason:'Restored draft — confirm home marker and return to last tracked point.'}:null;}catch{return null;}}
+ saveDraft(draft){const a={format:1,frame:HOME_FRAME,slot:draft.slot,version:draft.version,points:draft.points};if(!validDraft(a))throw Error('Invalid draft coordinates.');fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});const tmp=this.draftFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(a),{mode:0o600});fs.renameSync(tmp,this.draftFile);}
+ clearDraft(archive=false){try{if(archive)fs.renameSync(this.draftFile,this.draftFile+'.archived-'+Date.now());else fs.unlinkSync(this.draftFile);}catch(e){if(e.code!=='ENOENT')throw e;}}
+
  loadPersistent(frame,session,now){
   if(frame!==HOME_FRAME)return null;
   const saved=new RouteStore(this.file+'.home-v1').load(frame,now);if(!saved)return null;

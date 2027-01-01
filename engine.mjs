@@ -58,7 +58,7 @@ export class RobotEngine{
  releaseOwner(id){this.own(id);this.stop('Control released — robot disarmed.',false);this.owner=null;this.beat=-Infinity;this.lastDriveSeq=-1;}
  newPhone(){this.clearSpeed();this.announcement=null;this.commissioned=false;this.stop('Phone connected — disarmed.',false);this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.lastSonarSample=null;this.phone=null;this.sonarVerified=false;this.nearSeen=false;this.sonarSamples=[];}
  disconnect(){this.clearSpeed();this.commissioned=false;this.stop('Robot connection lost. Use physical cutoff if needed.',true);this.phone=null;this.lastRx=-Infinity;this.sonarVerified=false;this.nearSeen=false;this.sonarSamples=[];this.pose=null;}
- resetMapIdentity(){this.persistentRequested=false;this.persistentFrame=null;this.mapConfirmed=false;this.mapInvalidated=false;this.historyGrid=null;this.restored=false;this.checkpointAt=-Infinity;this.checkpointRevision=-1;this.wheelCalibration=new WheelCalibration();}
+ resetMapIdentity(){this.persistentRequested=false;this.persistentFrame=null;this.mapConfirmed=false;this.mapInvalidated=false;this.historyGrid=null;this.restored=false;this.checkpointAt=-Infinity;this.checkpointRevision=-1;this.draftCheckpointAt=-Infinity;this.wheelCalibration=new WheelCalibration();}
  get mapReady(){return !this.persistentRequested||this.persistentFrame===HOME_FRAME&&this.mapConfirmed&&!this.mapInvalidated&&this.phone?.landmarkState==='landmark-locked';}
  bindHomeFrame(){
   this.stop('Home marker acquired. Confirm its fixed location and phone mount.',false);
@@ -71,6 +71,11 @@ export class RobotEngine{
    this.wheelCalibration=new WheelCalibration(saved.calibration);
    this.status='Saved home routes restored. Confirm the marker and mount before using them.';
   }
+  const draft=this.store?.loadDraft?.(this.session);
+  if(draft&&(draft.version===Math.max(0,...this.routeVersions.map(v=>v.id))+1||this.routeVersions.some(v=>v.id===draft.version&&!v.routes[draft.slot]))){
+   this.pausedRecord=draft;this.status='Draft V'+draft.version+' restored — confirm the original marker, then return to its last tracked point.';
+  }
+
  }
  confirmMap(id){
   this.expireOwner();check(!this.owner||this.owner===id,'Another controller is active. Release it first.');check(this.persistentRequested&&this.persistentFrame===HOME_FRAME&&!this.mapInvalidated&&this.phone?.landmarkState==='landmark-locked'&&this.tracking,'Show the fixed home marker to the Huawei camera first.');
@@ -78,11 +83,11 @@ export class RobotEngine{
   // Confirming a stationary map is not an arm. Atomically claim a free/expired lease
   // after rechecking the landmark; an existing other owner is never overridden.
   this.claim(id);
-  this.mapConfirmed=true;this.status=this.restored?'Home map restored — verify live clearance before delivery.':'Home map ready. Teach your first route.';this.mapVersion++;
+  this.mapConfirmed=true;this.status=this.pausedRecord?'Draft V'+this.pausedRecord.version+' restored. Return to last tracked point and heading.':this.restored?'Home map restored — verify live clearance before delivery.':'Home map ready. Teach your first route.';this.mapVersion++;
   try{this.persistVersions(this.routeVersions,this.selectedVersion,this.routes);}catch(e){this.mapConfirmed=false;this.status='Home map storage error. Inspect Mac storage before proceeding.';throw e;}
  }
  invalidateMap(message){
-  this.mapInvalidated=true;this.mapConfirmed=false;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.lastKnownPose=null;this.pausedRecord=null;this.clearSpeed();this.wheelCalibration.reset();this.mapVersion++;this.stop(message,true);this.pausedRecord=null;
+  this.mapInvalidated=true;this.mapConfirmed=false;try{this.store?.clearDraft?.(true);}catch{}this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.lastKnownPose=null;this.pausedRecord=null;this.clearSpeed();this.wheelCalibration.reset();this.mapVersion++;this.stop(message,true);this.pausedRecord=null;
  }
  mergedHomeGrid(){
   const grid=new Grid(this.grid.radius);if(this.historyGrid)for(const [k,v] of this.historyGrid.cells)grid.cells.set(k,{...v});
@@ -189,7 +194,7 @@ export class RobotEngine{
   if(this.mode==='recording'&&!this.teachingHealthy()){this.stop('Route recording paused — live tracking or sonar lost.',true,true);return;}
   if(this.mode==='recording'&&this.pose&&t-this.poseAt<POSE_TTL){
    const p=this.pose,r=this.record,last=r.points.at(-1);
-   if(!last||dist(p,last)>=.11||Math.abs(wrap(p.yaw-last.yaw))>=.27){if(r.points.length>=1000){this.stop('Route too long. Shorten and teach again.',true);return;}r.points.push({...p});}
+   if(!last||dist(p,last)>=.11||Math.abs(wrap(p.yaw-last.yaw))>=.27){if(r.points.length>=1000){this.stop('Route too long. Shorten and teach again.',true);return;}r.points.push({...p});this.checkpointDraft();}
    this.grid.markTraversed(p,t);this.mapVersion++;
   }
   if(this.persistentRequested&&this.mapReady&&this.tracking){
@@ -315,7 +320,8 @@ export class RobotEngine{
  begin(id,slot){this.own(id);check(!this.mapDraft,'Save or discard the map plan first.');check(!this.pausedRecord,'Resume or discard the paused route first.');check(this.armed&&!this.locked&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&!motion(this.manualDemand)&&this.teachingHealthy()&&slots.includes(slot),'Start driving, release all directions, and wait for live tracking and sonar.');
   const version=!this.selectedVersion||this.routes[slot]?this.nextRouteVersion():this.selectedVersion;check(version<=MAX_VERSIONS,'Route library is full for this tracking session.');
   const other=slot==='kitchen'?'home':'kitchen',existing=version===this.selectedVersion?this.routes[other]:null;if(existing)check(dist(existing.points.at(-1),this.pose)<.45,'Start at the correct endpoint.');
-  this.record={slot,version,points:[{...this.pose}],started:this.now(),session:this.session};this.grid.markTraversed(this.pose,this.now());this.mode='recording';this.status='Recording V'+version+' spatial waypoints. Drive manually.';}
+  this.record={slot,version,points:[{...this.pose}],started:this.now(),session:this.session};this.grid.markTraversed(this.pose,this.now());this.mode='recording';this.status='Recording V'+version+' spatial waypoints. Drive manually.';this.checkpointDraft(true);}
+ checkpointDraft(force=false){const draft=this.record||this.pausedRecord;if(!draft||!this.persistentRequested||this.persistentFrame!==HOME_FRAME||!this.mapConfirmed||this.mapInvalidated||!this.store?.saveDraft)return;if(!force&&this.now()-this.draftCheckpointAt<1000)return;try{this.store.saveDraft(draft);this.draftCheckpointAt=this.now();}catch{this.status+=' Draft backup failed — inspect Mac storage before restarting.';}}
  get resumeAtEndpoint(){const draft=this.pausedRecord,last=draft?.points.at(-1);return !!(this.mapReady&&this.tracking&&draft?.session===this.session&&last&&dist(last,this.pose)<=.18&&Math.abs(wrap(last.yaw-this.pose.yaw))<=.35);}
  get recordStationary(){const first=this.speedHistory[0],last=this.speedHistory.at(-1);return !motion(this.cmd)&&!motion(this.manualDemand)&&!!first&&!!last&&last.t-first.t>=SPEED_WINDOW_MIN&&this.rawPoseSpeed<.05&&this.poseSpeed<.05&&this.angularSpeed<.2;}
  get pausedSaveReady(){return this.mode==='idle'&&this.resumeAtEndpoint&&this.recordStationary&&validateRoute(this.pausedRecord.points);}
@@ -324,12 +330,12 @@ export class RobotEngine{
   if(this.pausedRecord?.autoContinue&&this.owner&&this.armed&&!this.locked&&!this.bench&&this.mode==='idle'&&this.recordStationary&&this.teachingHealthy()&&this.resumeAtEndpoint)this.restoreRecord();
  }
  resumeRecord(id){this.own(id);const draft=this.pausedRecord;check(this.armed&&!this.locked&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&!motion(this.manualDemand)&&this.teachingHealthy()&&draft?.session===this.session,'Start driving at the paused route point first.');check(this.resumeAtEndpoint,'Return to the paused position and heading first.');this.restoreRecord();}
- discardRecord(id){this.own(id);check(this.mode==='idle'&&!motion(this.cmd),'Stop movement before discarding the draft.');this.pausedRecord=null;this.status='Paused route discarded.';}
+ discardRecord(id){this.own(id);check(this.mode==='idle'&&!motion(this.cmd),'Stop movement before discarding the draft.');if(this.persistentRequested)this.store?.clearDraft?.();this.pausedRecord=null;this.status='Paused route discarded.';}
  save(id){this.own(id);const active=this.mode==='recording'&&this.record&&this.teachingHealthy(),paused=this.pausedSaveReady;check(active||paused,'Wait for valid tracking at the last recorded point before saving.');this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.transmit(true);let {slot,version,points}=active?this.record:this.pausedRecord;
   // Paused saves end exactly at the last verified point; never append an
   // untracked segment or infer a shortcut through an obstruction.
   points=active?[...points,{...this.pose}]:[...points];check(validateRoute(points),'Move at least 60 cm with valid tracking before saving.');
-  this.saveVersion(version,slot,points);this.record=null;this.pausedRecord=null;this.mode='idle';this.location=slot;this.status='V'+version+' '+(slot==='kitchen'?'kitchen route saved. Turn and teach Come Back.':'return route saved.');this.tone++;}
+  this.saveVersion(version,slot,points);if(this.persistentRequested)this.store?.clearDraft?.();this.record=null;this.pausedRecord=null;this.mode='idle';this.location=slot;this.status='V'+version+' '+(slot==='kitchen'?'kitchen route saved. Turn and teach Come Back.':'return route saved.');this.tone++;}
  saveVersion(version,slot,points){
   const previous=this.routeVersions.find(v=>v.id===version),routes={...previous?.routes,[slot]:{points,session:this.session}};
   check(!previous?.routes?.[slot],'Existing route is immutable; create a new version.');
@@ -372,7 +378,7 @@ export class RobotEngine{
  mission(id,slot,practice=false){this.own(id);check(this.mapReady,'Confirm the fixed home marker first.');check(!this.pausedRecord,'Resume or discard paused recording first.');check(this.armed&&!this.bench&&!this.rcManual&&this.mode==='idle'&&!motion(this.cmd)&&this.floorHealthy()&&this.tracking&&this.depthFresh,'Floor driving, live depth, and tracking are required.');const route=this.routes[slot];check(route?.session===this.session&&validateRoute(route.points),'Teach this direction first.');check(dist(route.points[0],this.pose)<=.35&&Math.abs(wrap(route.points[0].yaw-this.pose.yaw))<=.55,'Place robot at the recorded starting point and heading.');
   this.run={slot,version:this.selectedVersion,practice,points:route.points,index:1,started:this.now(),planAt:-Infinity,stallAt:this.now(),stallPose:{...this.pose},blockedAt:null};this.mode='mission';this.location='unknown';this.status=(practice?'Practicing ':'Navigating ')+'V'+(this.selectedVersion??1)+' to '+(slot==='kitchen'?'kitchen':'living room')+'.';this.tone++;this.transmit(true);
  }
- stop(msg='Emergency stop. Inspect robot.',latch=true,autoContinue=false){const practice=this.run?.practice?this.run:null;if(msg==='Emergency stop. Inspect robot.'&&this.pausedRecord)this.pausedRecord.autoContinue=false;this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.armed=false;this.bench=false;this.rcManual=false;this.rcFrontBlocked=false;this.floorCheckUntil=0;if(this.record&&this.record.session===this.session&&this.record.points.length>0)this.pausedRecord={...this.record,autoContinue,pauseReason:msg};this.record=null;this.mapDraft=null;this.run=null;this.planned=[];this.mode='idle';this.stall=null;this.speedGovernor='';this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);if(practice)this.recordPractice(practice,msg.startsWith('Destination reached'));}
+ stop(msg='Emergency stop. Inspect robot.',latch=true,autoContinue=false){const practice=this.run?.practice?this.run:null;if(msg==='Emergency stop. Inspect robot.'&&this.pausedRecord)this.pausedRecord.autoContinue=false;this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.armed=false;this.bench=false;this.rcManual=false;this.rcFrontBlocked=false;this.floorCheckUntil=0;if(this.record&&this.record.session===this.session&&this.record.points.length>0)this.pausedRecord={...this.record,autoContinue,pauseReason:msg};this.checkpointDraft(true);this.record=null;this.mapDraft=null;this.run=null;this.planned=[];this.mode='idle';this.stall=null;this.speedGovernor='';this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);if(practice)this.recordPractice(practice,msg.startsWith('Destination reached'));}
  recordPractice(run,arrived){const current=this.routeVersions.find(v=>v.id===run.version);if(!current)return;const old=current.practice?.[run.slot]||{attempts:0,arrivals:0};const practice={...current.practice,[run.slot]:{attempts:old.attempts+1,arrivals:old.arrivals+(arrived?1:0),last:arrived?'arrived':'stopped'}};const versions=this.routeVersions.map(v=>v.id===run.version?{...v,practice}:v);this.routeVersions=versions;try{this.persistVersions(versions,this.selectedVersion,this.routes);}catch{this.status+=' Practice result could not be saved.';}}
  reset(id){this.own(id);check(this.mode==='idle'&&!this.armed&&!this.phone?.bumper,'Inspect robot and clear at phone first.');this.locked=false;this.status='Stop cleared. Enable control when ready.';}
  aux(id,v){this.own(id);if(v.light!==undefined){check(finite(v.light,0,1),'Invalid light level.');this.light=v.light;this.autoLight=false;}if(typeof v.autoLight==="boolean"){this.autoLight=v.autoLight;this.darkSince=null;this.brightSince=null;}if(typeof v.rearLight==='boolean')this.rearLight=v.rearLight;if(typeof v.turnLights==='boolean')this.turnLights=v.turnLights;if(typeof v.sound==='boolean')this.sound=v.sound;if(typeof v.preview==='boolean')this.preview=v.preview;if(v.tone===true)this.tone++;this.transmit(true);}

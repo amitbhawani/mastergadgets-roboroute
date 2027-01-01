@@ -29,8 +29,10 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private boolean persistentMode;
  private Plane floorPlane;
  private boolean depthEnabled;
+ private final FloorStability floorStability=new FloorStability();
+ private boolean floorRecheck=false;
  SpatialCamera(RobotLink robot,Preview preview){this.robot=robot;this.preview=preview;}
- void configure(Session s,double height,boolean persistent){landmark.reset();persistentMode=persistent;if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
+ void configure(Session s,double height,boolean persistent){landmark.reset();persistentMode=persistent;if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
  @Override public void onSurfaceCreated(GL10 gl,EGLConfig config){int[] t=new int[1];GLES20.glGenTextures(1,t,0);texture=t[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}
  @Override public void onSurfaceChanged(GL10 gl,int width,int height){GLES20.glViewport(0,0,width,height);}
  @Override public void onDrawFrame(GL10 gl){
@@ -58,18 +60,31 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
     Pose worldToOrigin=frameAnchor.getPose().inverse();
     Pose p=worldToOrigin.compose(worldCamera);float[] forward=p.rotateVector(new float[]{0,0,-1});
     if(Math.hypot(forward[0],forward[2])<.65){robot.trackingLost("camera-angle");return;}
-    // The tracked plane center can refine relative to the anchor. Re-read it,
-    // but never silently switch to a different level or a large floor correction.
-    if(floorPlane!=null){
-     Plane current=floorPlane;while(current.getSubsumedBy()!=null)current=current.getSubsumedBy();
-     if(current.getTrackingState()==TrackingState.TRACKING){
-      float py=worldToOrigin.compose(current.getCenterPose()).ty();
-      if(floorY!=null&&Math.abs(py-floorY)<=.08){floorPlane=current;floorY=py;}
-     }
+    // Keep the landmark anchor unchanged. ARCore can refine/subsume a
+    // plane by >8 cm; RC20 returned before ever checking a replacement.
+    Plane original=trackedParent(floorPlane);
+    if(original!=null&&floorY!=null){
+     float py=worldToOrigin.compose(original.getCenterPose()).ty();
+     if(Math.abs(py-floorY)<=.08&&Math.abs(p.ty()-py-mountHeight)<=.10){floorPlane=original;floorY=py;}
     }
-    if(floorY!=null&&Math.abs(p.ty()-floorY-mountHeight)>.14){
-     robot.trackingLost("lens-height-mismatch");return;
+    boolean mismatch=floorY!=null&&Math.abs(p.ty()-floorY-mountHeight)>.14;
+    if(mismatch||floorRecheck){
+     // Automatic recovery accepts only the same physical plane (including
+     // a tracked subsuming plane) or another plane on the same mapped level.
+     // A different level needs deliberate physical-floor confirmation.
+     Plane replacement=null;
+     if(original!=null&&floorMatches(original,p,worldToOrigin))replacement=original;
+     else replacement=findFloor(s,p,worldToOrigin,floorRecheck?null:floorY);
+     Float py=replacement==null?null:worldToOrigin.compose(replacement.getCenterPose()).ty();
+     robot.trackingLost(replacement==null?"lens-height-mismatch":"floor-recovering");
+     if(py!=null&&floorStability.observe(replacement,py,p.tx(),p.ty(),p.tz(),t,robot.floorRecoveryStationary())){
+      floorPlane=replacement;floorY=py;floorRecheck=false;floorStability.reset();lastDepthAt=0;lastDepthTs=-1;robot.depthCounts(0,0);
+     }else if(py==null)floorStability.reset();
+     // Remain stopped for this frame. Next fresh camera/depth sample must
+     // pass the original tracking checks; no route or motor is resumed here.
+     return;
     }
+    floorStability.reset();
     robot.setPose(new RobotLink.PoseSample(p.tx(),p.tz(),Math.atan2(forward[2],forward[0]),t));
     // Raw depth is only new on some camera frames. Poll each distinct frame;
     // skipping 180 ms before acquisition could miss the exact new-depth frame.
@@ -85,15 +100,17 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    if(show){lastPreview=t;byte[] jpg=toJpeg(image);if(jpg!=null){robot.jpeg(jpg);preview.show(jpg);}}
   }catch(NotYetAvailableException ignored){}catch(RuntimeException ignored){/* Preview failure is not tracking failure. */}
  }
+ // Called only on the GL thread after the operator confirms actual floor
+ // and camera measurement. Recheck does not reset the AR session/image anchor.
+ void recheckFloor(double height){mountHeight=height;floorRecheck=true;floorStability.reset();robot.trackingLost("floor-recovering");}
+ private static Plane trackedParent(Plane p){if(p==null)return null;while(p.getSubsumedBy()!=null)p=p.getSubsumedBy();return p.getTrackingState()==TrackingState.TRACKING?p:null;}
+ private boolean floorMatches(Plane plane,Pose pose,Pose worldToOrigin){return plane!=null&&plane.getTrackingState()==TrackingState.TRACKING&&plane.getType()==Plane.Type.HORIZONTAL_UPWARD_FACING&&plane.getSubsumedBy()==null&&plane.getExtentX()>=.35&&plane.getExtentZ()>=.35&&Math.abs(pose.ty()-worldToOrigin.compose(plane.getCenterPose()).ty()-mountHeight)<.10;}
+ private Plane findFloor(Session s,Pose pose,Pose worldToOrigin,Float mappedY){double min=.10;Plane best=null;for(Plane plane:s.getAllTrackables(Plane.class)){if(!floorMatches(plane,pose,worldToOrigin))continue;float py=worldToOrigin.compose(plane.getCenterPose()).ty();if(mappedY!=null&&Math.abs(py-mappedY)>.08)continue;double err=Math.abs(pose.ty()-py-mountHeight);if(err<min){min=err;best=plane;}}return best;}
  private void updateDepth(Session s,Frame f,Camera c,Pose pose,Pose worldToOrigin,long now){
   if(!depthEnabled){robot.depthState("unsupported");return;}
   // Select a tracked horizontal upward-facing plane close to the physically measured camera height.
   // A countertop/table cannot be treated as floor if its height disagrees with the mounting measurement.
-  if(floorY==null){if(now-lastFloorScanAt<250)return;lastFloorScanAt=now;double min=.10;Float best=null;Plane bestPlane=null;for(Plane plane:s.getAllTrackables(Plane.class)){
-    if(plane.getTrackingState()!=TrackingState.TRACKING||plane.getType()!=Plane.Type.HORIZONTAL_UPWARD_FACING||plane.getSubsumedBy()!=null||plane.getExtentX()<.35||plane.getExtentZ()<.35)continue;
-    float py=worldToOrigin.compose(plane.getCenterPose()).ty();double err=Math.abs(pose.ty()-py-mountHeight);if(err<min){min=err;best=py;bestPlane=plane;}
-   }if(best!=null){floorY=best;floorPlane=bestPlane;}
-  }
+  if(floorY==null){if(now-lastFloorScanAt<250)return;lastFloorScanAt=now;Plane best=findFloor(s,pose,worldToOrigin,null);if(best!=null){floorY=worldToOrigin.compose(best.getCenterPose()).ty();floorPlane=best;}}
   if(floorY==null){robot.depthState("floor-not-recognized");return;}
   try(Image d=f.acquireRawDepthImage16Bits();Image conf=f.acquireRawDepthConfidenceImage()){
    // A reprojected old depth image or duplicate timestamp does not refresh the watchdog.

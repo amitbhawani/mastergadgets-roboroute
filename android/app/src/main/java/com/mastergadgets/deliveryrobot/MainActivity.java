@@ -43,7 +43,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   tts=new android.speech.tts.TextToSpeech(this,result->{ttsReady=result==android.speech.tts.TextToSpeech.SUCCESS;});
   LinearLayout root=new LinearLayout(this);root.setPadding(16,12,16,12);root.setOrientation(LinearLayout.HORIZONTAL);root.setBackgroundColor(Color.rgb(16,25,35));
   ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1.3f));LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(0,0,14,0);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));
-  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC20");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
+  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC23");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
   Button connect=new Button(this);connect.setText("Connect / reset local stop");connect.setOnClickListener(v->prepareRobot());controls.addView(connect);
   usbStatus=new TextView(this);usbStatus.setText("USB: waiting for serial device");usbStatus.setTextColor(Color.WHITE);controls.addView(usbStatus);
   mapStatus=new TextView(this);mapStatus.setText("Map: waiting for camera");mapStatus.setTextColor(Color.WHITE);controls.addView(mapStatus);
@@ -55,6 +55,13 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   LinearLayout heights=new LinearLayout(this);TextView label=new TextView(this);label.setText("Lens height above floor (cm)");heights.addView(label);height=new EditText(this);height.setSingleLine(true);height.setInputType(2);height.setText(getPreferences(MODE_PRIVATE).getString("height","25"));heights.addView(height,new LinearLayout.LayoutParams(0,-2,1));settings.addView(heights);
   persistent=new CheckBox(this);persistent.setText("Persistent home map (printed landmark)");persistent.setTextColor(Color.WHITE);persistent.setChecked(getPreferences(MODE_PRIVATE).getBoolean("persistent",true));settings.addView(persistent);
   persistent.setOnCheckedChangeListener((v,checked)->{getPreferences(MODE_PRIVATE).edit().putBoolean("persistent",checked).apply();stopAr();startAr();});
+  Button floor=new Button(this);floor.setText("Recheck floor (keep home marker)");floor.setOnClickListener(v->{
+   try{double cm=Double.parseDouble(height.getText().toString());if(cm<8||cm>100||!Double.isFinite(cm))throw new IllegalArgumentException();
+    new android.app.AlertDialog.Builder(this).setTitle("Recheck floor without restarting").setMessage("Keep the robot stopped on the same level floor, confirm the camera lens is "+cm+" cm above it, and keep an adult by the power switch. This will preserve the current marker frame.").setNegativeButton("Cancel",null).setPositiveButton("Confirm floor and height",(d,w)->{
+     robot.recover("Floor recheck — stopped.");getPreferences(MODE_PRIVATE).edit().putString("height",height.getText().toString()).apply();gl.queueEvent(()->camera.recheckFloor(cm/100));status("Rechecking floor. Keep robot stationary.");
+    }).show();
+   }catch(Exception ex){status("Measure actual lens height (8–100 cm) first.");}
+  });settings.addView(floor);
   Button ar=new Button(this);ar.setText("Restart tracking / find home marker");ar.setOnClickListener(v->{stopAr();startAr();});settings.addView(ar);
   settings.setVisibility(url.getText().toString().trim().isEmpty()?View.VISIBLE:View.GONE);
   settingsButton.setOnClickListener(v->settings.setVisibility(settings.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));

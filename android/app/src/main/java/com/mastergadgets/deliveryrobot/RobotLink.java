@@ -70,6 +70,7 @@ final class RobotLink {
  void depthState(String state){depthState=state;}
  void depthCounts(int points,int floor){depthPoints=points;depthFloorPoints=floor;}
  boolean previewRequested(){return previewRequested;}
+ boolean floorRecoveryStationary(){long t=now();Command c=command;return !c.moving()&&port!=null&&rpmAt>0&&t-rpmAt<=1200&&Math.abs(rpmL)<3&&Math.abs(rpmR)<3;}
  void sceneLuma(int value,long at){sceneLuma=value;sceneAt=at;}
  void trackingLost(){trackingLost("camera-paused");}
  void trackingLost(String reason){trackingState=reason;depthState="tracking-lost";pose=null;depth=null;if(command.moving()&&!command.mode.equals("bench")&&!command.mode.equals("direct"))recover("Tracking lost — stopped.");}

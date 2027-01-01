@@ -1,3 +1,8 @@
+## v2.0.0-rc.23 — Floor recovery and durable drafts
+- Correct the stale floor-plane lockout: after a discrepancy, only a fresh, stable same-plane/same-level candidate may automatically recover. Deliberate local floor/lens-height recheck is required to select a different level. Keep the original landmark anchor/session; no old depth accepted.
+- Authenticated updater reads a stationary live RC22 draft before restart. Confirmed home-frame drafts checkpoint locally and restore as non-replayable drafts, requiring original marker and endpoint verification. Invalidated drafts archive instead of replaying.
+- No safety threshold or motor protection relaxation. Live RC22 observation recovered one V1 waypoint only, not a complete route; no missing segment fabricated. Physical acceptance pending.
+
 ## v2.0.0-rc.22 — Continuous route teaching (Mac only)
 - Normal RC sonar hold stops motion, not the route lesson. Sensor-related stops keep the existing draft; explicitly re-enabling manual driving automatically resumes capture when the same stationary tracked endpoint and fresh sonar are verified. Never rearm or command motion automatically.
 - Save a paused route at its last verified endpoint without appending an unobserved segment. Eliminate the teaching wall-clock timeout while retaining route point limits. Explicit emergency stop, invalid map, stale telemetry, bumper, and watchdog protections remain.
