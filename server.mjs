@@ -31,7 +31,7 @@ const attempts=new Map();
 let failedLogins=0;
 function dispatch(a,id,v){
  switch(a){
- case 'claim':return engine.claim(id);case 'heartbeat':return engine.heartbeat(id);case 'release-owner':return engine.releaseOwner(id);
+ case 'confirm-map':return engine.confirmMap(id);case 'claim':return engine.claim(id);case 'heartbeat':return engine.heartbeat(id);case 'release-owner':return engine.releaseOwner(id);
  case 'arm':return engine.arm(id,v.mode,v.checks);case 'start-drive':return engine.startDrive(id,v.checks,v.mode);case 'reset':return engine.reset(id);case 'stop':return engine.stop();
  case 'finish-manual':return engine.finishManual(id);case 'geometry':return engine.setGeometry(id,v.radius);case 'manual':return engine.manual(id,v.l,v.r,v.seq);case 'release':return engine.release(id,v.seq);
  case 'plan-map':return engine.planOnMap(id,v.slot,v.targets);case 'save-map':return engine.saveMapRoute(id);case 'discard-map':return engine.discardMapRoute(id);case 'select-version':return engine.selectVersion(id,v.version);case 'record':return engine.begin(id,v.slot);case 'resume-record':return engine.resumeRecord(id);case 'discard-record':return engine.discardRecord(id);case 'save':return engine.save(id);case 'mission':return engine.mission(id,v.slot);case 'dispatch-delivery':return engine.dispatchMission(id,v.slot,v.checks,v.version,v.practice);case 'aux':return engine.aux(id,v);
@@ -44,8 +44,8 @@ const server=http.createServer(async(req,res)=>{
   if(!privateIP(req.socket.remoteAddress)){send(res,403,{error:'Private LAN only'});return;}
   const u=new URL(req.url,'http://local');
   if(req.method==='GET'&&!u.pathname.startsWith('/api/')){
-   const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css'},f=files[u.pathname];if(!f){res.writeHead(404);res.end();return;}
-   res.writeHead(200,{'Content-Type':f.endsWith('.js')?'text/javascript; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'"});res.end(fs.readFileSync(path.join(root,'public',f)));return;
+   const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/marker.html':'marker.html','/marker.css':'marker.css','/home-marker.png':'home-marker.png'},f=files[u.pathname];if(!f){res.writeHead(404);res.end();return;}
+   res.writeHead(200,{'Content-Type':f.endsWith('.png')?'image/png':f.endsWith('.js')?'text/javascript; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'"});res.end(fs.readFileSync(path.join(root,'public',f)));return;
   }
   if(req.method==='POST'&&req.headers.origin&&req.headers.origin!=='http://'+req.headers.host){send(res,403,{error:'Cross-origin request blocked'});return;}
   if(req.method==='POST'&&u.pathname==='/api/login'){
@@ -77,7 +77,7 @@ wss.on('connection',ws=>{
 });
 const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute V2.0 RC19 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute V2.0 RC20 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);

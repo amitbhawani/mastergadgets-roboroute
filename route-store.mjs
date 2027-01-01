@@ -3,6 +3,8 @@ import path from 'node:path';
 import {Grid, finite, validateRoute} from './navigation.mjs';
 const SLOTS=['kitchen','home'];
 export const MAX_VERSIONS=40;
+export const HOME_FRAME='mg-home-landmark-v1';
+function reframe(versions,session){return versions.map(v=>({...v,routes:Object.fromEntries(Object.entries(v.routes).map(([k,r])=>[k,{...r,session}]))}));}
 function validRoutes(routes,session){
  if(!routes||typeof routes!=='object'||Array.isArray(routes))return null;
  const result={};
@@ -14,6 +16,18 @@ function validRoutes(routes,session){
 }
 export class RouteStore {
  constructor(file){this.file=file;}
+ loadPersistent(frame,session,now){
+  if(frame!==HOME_FRAME)return null;
+  const saved=new RouteStore(this.file+'.home-v1').load(frame,now);if(!saved)return null;
+  const versions=reframe(saved.versions,session);
+  return {...saved,versions,routes:versions.find(v=>v.id===saved.selectedVersion)?.routes||{}};
+ }
+ savePersistent(frame,session,routes,grid,versionState,calibration){
+  if(frame!==HOME_FRAME)throw Error('Home marker frame not verified.');
+  if(versionState.versions.some(v=>!validRoutes(v.routes,session)))throw Error('Route coordinates do not match the current session.');
+  const versions=reframe(versionState.versions,frame);
+  new RouteStore(this.file+'.home-v1').save(frame,versions.find(v=>v.id===versionState.selectedVersion)?.routes||{},grid,{versions,selectedVersion:versionState.selectedVersion,calibration});
+ }
  load(session,now){
   try{
    const a=JSON.parse(fs.readFileSync(this.file,'utf8'));
@@ -42,7 +56,7 @@ export class RouteStore {
     if(!Array.isArray(p)||p.length!==3||!Number.isInteger(p[0])||!Number.isInteger(p[1])||Math.abs(p[0])>667||Math.abs(p[1])>667||![0,1].includes(p[2]))return null;
     grid.cells.set(p[0]+','+p[1],{kind:p[2]?'obstacle':'floor',at:now,clearCount:0,lastClear:-Infinity});
    }
-   return {routes:versions.find(v=>v.id===selectedVersion)?.routes||{},versions,selectedVersion,grid};
+   return {routes:versions.find(v=>v.id===selectedVersion)?.routes||{},versions,selectedVersion,grid,calibration:Array.isArray(a.calibration)?a.calibration.filter(x=>finite(x,.001,2)).slice(-15):[]};
   }catch{return null;}
  }
  save(session,routes,grid,versionState){
@@ -51,7 +65,7 @@ export class RouteStore {
   // Keep old coordinate sessions as non-replayable archives instead of silently overwriting them.
   try{const old=JSON.parse(fs.readFileSync(this.file,'utf8'));if(old.session!==session)fs.copyFileSync(this.file,this.file+'.archived-'+Date.now(),fs.constants.COPYFILE_EXCL);else if(old.version===1&&versionState)fs.copyFileSync(this.file,this.file+'.legacy-v1-'+Date.now(),fs.constants.COPYFILE_EXCL);}catch(e){if(e.code!=='ENOENT')throw e;}
   const base={session,radius:grid.radius,map:grid.display(),savedAt:new Date().toISOString()};
-  fs.writeFileSync(tmp,JSON.stringify(versionState?{...base,version:2,versions:versionState.versions,selectedVersion:versionState.selectedVersion}:{...base,version:1,routes}),{mode:0o600});
+  fs.writeFileSync(tmp,JSON.stringify(versionState?{...base,version:2,versions:versionState.versions,selectedVersion:versionState.selectedVersion,calibration:versionState.calibration}:{...base,version:1,routes}),{mode:0o600});
   fs.renameSync(tmp,this.file);
  }
  invalidate(session){

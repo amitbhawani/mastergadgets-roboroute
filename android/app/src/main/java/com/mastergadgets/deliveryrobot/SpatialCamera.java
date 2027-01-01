@@ -25,10 +25,12 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private int texture=-1;private long lastPreview=0,lastDepthAt=0,lastDepthTs=-1,depthId=0,lastFrameTs=-1,lastFloorScanAt=0,lastLumaAt=0;
  private Float floorY=null;
  private Anchor origin;
+ private final HomeLandmark landmark=new HomeLandmark();
+ private boolean persistentMode;
  private Plane floorPlane;
  private boolean depthEnabled;
  SpatialCamera(RobotLink robot,Preview preview){this.robot=robot;this.preview=preview;}
- void configure(Session s,double height){if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
+ void configure(Session s,double height,boolean persistent){landmark.reset();persistentMode=persistent;if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
  @Override public void onSurfaceCreated(GL10 gl,EGLConfig config){int[] t=new int[1];GLES20.glGenTextures(1,t,0);texture=t[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}
  @Override public void onSurfaceChanged(GL10 gl,int width,int height){GLES20.glViewport(0,0,width,height);}
  @Override public void onDrawFrame(GL10 gl){
@@ -42,9 +44,18 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    try{
     if(c.getTrackingState()!=TrackingState.TRACKING){robot.trackingLost("camera-"+c.getTrackingFailureReason().name().toLowerCase(java.util.Locale.ROOT));return;}
     Pose worldCamera=c.getPose();
-    if(origin==null)origin=s.createAnchor(Pose.makeTranslation(worldCamera.tx(),worldCamera.ty(),worldCamera.tz()));
-    if(origin.getTrackingState()!=TrackingState.TRACKING){robot.trackingLost("anchor-"+origin.getTrackingState().name().toLowerCase(java.util.Locale.ROOT));return;}
-    Pose worldToOrigin=origin.getPose().inverse();
+    Anchor frameAnchor;
+    if(persistentMode){
+     String result=landmark.update(s.getAllTrackables(AugmentedImage.class),t);
+     robot.landmarkState(result);
+     if(!"landmark-locked".equals(result)){robot.trackingLost(result);return;}
+     frameAnchor=landmark.anchor;
+    }else{
+     if(origin==null)origin=s.createAnchor(Pose.makeTranslation(worldCamera.tx(),worldCamera.ty(),worldCamera.tz()));
+     frameAnchor=origin;
+    }
+    if(frameAnchor.getTrackingState()!=TrackingState.TRACKING){robot.trackingLost("anchor-"+frameAnchor.getTrackingState().name().toLowerCase(java.util.Locale.ROOT));return;}
+    Pose worldToOrigin=frameAnchor.getPose().inverse();
     Pose p=worldToOrigin.compose(worldCamera);float[] forward=p.rotateVector(new float[]{0,0,-1});
     if(Math.hypot(forward[0],forward[2])<.65){robot.trackingLost("camera-angle");return;}
     // The tracked plane center can refine relative to the anchor. Re-read it,

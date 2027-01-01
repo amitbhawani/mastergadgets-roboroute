@@ -4,7 +4,7 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current prerelease: v2.0.0-rc.19 — tracking and depth recovery.** Mac RC19 accepts Android RC15 or RC19. RC19 Android prioritizes fresh pose/raw depth over reduced-resolution preview, requests raw-only depth where supported, reports tracking reasons and sample counts, and uses a tracked floor plane. Mac retains a clearly labeled last-known pose, shows the paused route endpoint and enables resume only at the verified same location and heading. Switch between stationary protected drive and direct RC (80% maximum motor command). Installing the Android APK creates a new tracking session; old routes are archived and must be re-taught. Physical depth recovery and playback remain unverified.
+**Current prerelease: v2.0.0-rc.20 — persistent home map and USB recovery.** Install the matched Mac update and Android APK. A single, fixed, measured 18 cm printed image is the offline reference for ARCore visual-inertial tracking, depth maps and route versions. Teach once in this frame; after restart locate the same marker and confirm its original position and mount. Routes and historical floor survive on the Mac. Historical floor is not treated as newly verified clearance. Old temporary RC19 routes cannot be transformed into this frame; re-teach once. The phone automatically detects supported USB serial hardware and requests permission when needed. Huawei USB host power roles are controlled by Android, not the app. Actual hardware relocalization and delivery are pending.
 
 ## What it implements
 
@@ -51,7 +51,7 @@ The first target is RTR-520 with Huawei P30 (actual phone/firmware compatibility
 
 Read the full [setup guide](docs/SETUP.md) and [hardware acceptance checklist](HARDWARE-AND-ACCEPTANCE.md). Never bypass hardware or safety checks. Start with all wheels securely lifted, no payload, and an operator at the physical cutoff.
 
-**Important limitations:** saved routes are only valid within the same continuous AR session. Resetting/pausing/restarting tracking requires reteaching. The prototype does not implement persistent home-map relocalization, drop-off detection or certified collision avoidance. The published test record distinguishes simulated/automated checks from unverified live tests.
+**Important limitations:** persistent routes require the same unchanged landmark and mount, fresh ARCore tracking, and verified live clearance. Temporary mode remains session-only. This is landmark-based relocalization, not markerless whole-home SLAM; no autonomous dead reckoning, drop-off detection or certified collision avoidance. The published test record distinguishes simulated/automated checks from unverified live tests.
 
 ## Development
 

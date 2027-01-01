@@ -18,16 +18,22 @@ import java.util.*;
 
 public final class MainActivity extends Activity implements RobotLink.UI {
  private static final String USB_PERMISSION="com.mastergadgets.deliveryrobot.USB_PERMISSION";
- private RobotLink robot;private SpatialCamera camera;private GLSurfaceView gl;private EditText url,height;private TextView status;private ImageView preview;
+ private RobotLink robot;private SpatialCamera camera;private GLSurfaceView gl;private EditText url,height;private TextView status,usbStatus,mapStatus;private CheckBox persistent;private ImageView preview;
  private UsbManager usbManager;private UsbDeviceConnection connection;private volatile UsbSerialPort port;private SerialInputOutputManager reader;private UsbDevice device;
- private final Handler prepareHandler=new Handler(Looper.getMainLooper());private boolean usbPermissionDenied=false;
+ private final Handler prepareHandler=new Handler(Looper.getMainLooper());private boolean usbPermissionDenied=false;private long usbRequestAt=0;private int pendingDeviceId=-1;
  private android.speech.tts.TextToSpeech tts;private volatile boolean ttsReady=false;
  private Session session;private boolean installRequested=false,resumed=false,usbRequested=false;
  private final BroadcastReceiver usbEvents=new BroadcastReceiver(){
   @Override public void onReceive(Context c,Intent i){String action=i.getAction();
-   if(USB_PERMISSION.equals(action)){usbRequested=false;if(i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED,false)){usbPermissionDenied=false;if(resumed)openUsb();}else{usbPermissionDenied=true;status("USB permission not granted. Tap Connect to retry.");}}
-   else if(UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(action)){usbPermissionDenied=false;if(resumed)openUsb();}
-   else if(UsbManager.ACTION_USB_DEVICE_DETACHED.equals(action)){UsbDevice d=i.getParcelableExtra(UsbManager.EXTRA_DEVICE);if(device!=null&&device.equals(d)){closeUsb();status("Robot USB detached.");}}
+   if(USB_PERMISSION.equals(action)){
+    UsbDevice d=i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+    if(d==null||d.getDeviceId()!=pendingDeviceId)return;
+    usbRequested=false;pendingDeviceId=-1;
+    if(i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED,false)&&usbManager.hasPermission(d)){usbPermissionDenied=false;if(resumed)openUsb();}
+    else{usbPermissionDenied=true;usbDescription("USB permission denied. Tap Connect to retry.");}
+   }
+   else if(UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(action)){usbPermissionDenied=false;usbRequested=false;pendingDeviceId=-1;if(resumed)openUsb();}
+   else if(UsbManager.ACTION_USB_DEVICE_DETACHED.equals(action)){UsbDevice d=i.getParcelableExtra(UsbManager.EXTRA_DEVICE);if(d!=null&&d.getDeviceId()==pendingDeviceId){usbRequested=false;pendingDeviceId=-1;}if(device!=null&&device.equals(d))closeUsb();usbPermissionDenied=false;usbDescription("USB disconnected — reconnect the data/OTG cable.");}
   }
  };
  @Override public void onCreate(Bundle b){
@@ -37,15 +43,19 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   tts=new android.speech.tts.TextToSpeech(this,result->{ttsReady=result==android.speech.tts.TextToSpeech.SUCCESS;});
   LinearLayout root=new LinearLayout(this);root.setPadding(16,12,16,12);root.setOrientation(LinearLayout.HORIZONTAL);root.setBackgroundColor(Color.rgb(16,25,35));
   ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1.3f));LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(0,0,14,0);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));
-  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC19");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
+  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC20");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
   Button connect=new Button(this);connect.setText("Connect / reset local stop");connect.setOnClickListener(v->prepareRobot());controls.addView(connect);
+  usbStatus=new TextView(this);usbStatus.setText("USB: waiting for serial device");usbStatus.setTextColor(Color.WHITE);controls.addView(usbStatus);
+  mapStatus=new TextView(this);mapStatus.setText("Map: waiting for camera");mapStatus.setTextColor(Color.WHITE);controls.addView(mapStatus);
   Button stop=new Button(this);stop.setText("STOP");stop.setBackgroundColor(Color.rgb(161,34,54));stop.setTextColor(Color.WHITE);stop.setOnClickListener(v->{robot.stop("Phone emergency stop.");});controls.addView(stop);
   Button settingsButton=new Button(this);settingsButton.setText("Connection and camera settings");controls.addView(settingsButton);
   LinearLayout settings=new LinearLayout(this);settings.setOrientation(LinearLayout.VERTICAL);controls.addView(settings);
   TextView hint=new TextView(this);hint.setText("Pairing URL from Mac Terminal. Measure lens height for route mapping.");settings.addView(hint);
   url=new EditText(this);url.setSingleLine(true);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);url.setHint("ws://192.168…/robot/…");url.setText(getPreferences(MODE_PRIVATE).getString("url",""));settings.addView(url,new LinearLayout.LayoutParams(-1,-2));
   LinearLayout heights=new LinearLayout(this);TextView label=new TextView(this);label.setText("Lens height above floor (cm)");heights.addView(label);height=new EditText(this);height.setSingleLine(true);height.setInputType(2);height.setText(getPreferences(MODE_PRIVATE).getString("height","25"));heights.addView(height,new LinearLayout.LayoutParams(0,-2,1));settings.addView(heights);
-  Button ar=new Button(this);ar.setText("Reset tracking (clears current route map)");ar.setOnClickListener(v->{stopAr();startAr();});settings.addView(ar);
+  persistent=new CheckBox(this);persistent.setText("Persistent home map (printed landmark)");persistent.setTextColor(Color.WHITE);persistent.setChecked(getPreferences(MODE_PRIVATE).getBoolean("persistent",true));settings.addView(persistent);
+  persistent.setOnCheckedChangeListener((v,checked)->{getPreferences(MODE_PRIVATE).edit().putBoolean("persistent",checked).apply();stopAr();startAr();});
+  Button ar=new Button(this);ar.setText("Restart tracking / find home marker");ar.setOnClickListener(v->{stopAr();startAr();});settings.addView(ar);
   settings.setVisibility(url.getText().toString().trim().isEmpty()?View.VISIBLE:View.GONE);
   settingsButton.setOnClickListener(v->settings.setVisibility(settings.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
   status=new TextView(this);status.setText("Waiting for USB and Mac. Saved connection reconnects automatically.");status.setTextSize(13);controls.addView(status);
@@ -56,6 +66,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   IntentFilter filter=new IntentFilter(USB_PERMISSION);filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
   if(Build.VERSION.SDK_INT>=33)registerReceiver(usbEvents,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(usbEvents,filter);
  }
+ @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction())){usbPermissionDenied=false;usbRequested=false;pendingDeviceId=-1;if(resumed)openUsb();}}
  @Override protected void onResume(){
   super.onResume();resumed=true;robot.setActive(true);
   String saved=getPreferences(MODE_PRIVATE).getString("url","");
@@ -67,6 +78,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
  private final Runnable usbRetry=new Runnable(){public void run(){
   if(!resumed)return;
   if(port!=null&&!robot.hasUsbPort())closeUsb();
+  if(port==null&&usbRequested){boolean present=false;for(UsbDevice d:usbManager.getDeviceList().values())if(d.getDeviceId()==pendingDeviceId){present=true;if(usbManager.hasPermission(d)){usbRequested=false;pendingDeviceId=-1;usbPermissionDenied=false;}break;}if(!present){usbRequested=false;pendingDeviceId=-1;usbPermissionDenied=false;}else if(usbRequested&&RobotLink.now()-usbRequestAt>30000){usbRequested=false;pendingDeviceId=-1;usbPermissionDenied=true;usbDescription("USB permission timed out. Tap Connect to retry.");}}
   if(port==null&&!usbPermissionDenied)openUsb();
   prepareHandler.postDelayed(this,3000);
  }};
@@ -75,7 +87,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   String u=url.getText().toString().trim();
   if(!robot.connect(u))return;
   getPreferences(MODE_PRIVATE).edit().putString("url",u).apply();
-  usbPermissionDenied=false;
+  usbPermissionDenied=false;usbRequested=false;pendingDeviceId=-1;
   robot.prepareAfterInspection();
   openUsb();
   status("Connecting automatically — keep the robot stationary until ready on Mac.");
@@ -85,9 +97,9 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   List<UsbSerialDriver> list=UsbSerialProber.getDefaultProber().findAllDrivers(usbManager);
   // The official RTR front USB board is CH340G or CP2102N. Refuse all other USB devices.
   UsbSerialDriver chosen=null;for(UsbSerialDriver d:list){int vid=d.getDevice().getVendorId();if(vid==0x1a86||vid==0x10c4){if(chosen!=null){status("More than one serial device: connect only RTR-520.");return;}chosen=d;}}
-  if(chosen==null){status("Connect RTR-520 via USB OTG. Close the official OpenBot app first.");return;}
+  if(chosen==null){usbDescription("No serial data device. Connect a data-capable OTG cable; if Huawei shows charging only, replug and allow USB. Close OpenBot.");return;}
   UsbDevice d=chosen.getDevice();
-  if(!usbManager.hasPermission(d)){usbRequested=true;Intent intent=new Intent(USB_PERMISSION).setPackage(getPackageName());int flags=PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0);usbManager.requestPermission(d,PendingIntent.getBroadcast(this,0,intent,flags));return;}
+  if(!usbManager.hasPermission(d)){usbRequested=true;usbRequestAt=RobotLink.now();pendingDeviceId=d.getDeviceId();usbDescription("Serial board detected — approve Android USB access.");Intent intent=new Intent(USB_PERMISSION).setPackage(getPackageName());int flags=PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0);usbManager.requestPermission(d,PendingIntent.getBroadcast(this,d.getDeviceId(),intent,flags|PendingIntent.FLAG_ONE_SHOT));return;}
   try{
    connection=usbManager.openDevice(d);if(connection==null)throw new IllegalStateException("USB permission/open failed");
    device=d;port=chosen.getPorts().get(0);port.open(connection);port.setParameters(115200,8,UsbSerialPort.STOPBITS_1,UsbSerialPort.PARITY_NONE);
@@ -96,8 +108,8 @@ public final class MainActivity extends Activity implements RobotLink.UI {
     @Override public void onNewData(byte[] data){if(port==opened)robot.serialBytes(data);}
     @Override public void onRunError(Exception e){runOnUiThread(()->{if(port==opened){closeUsb();status("USB serial error. Reconnect cable.");}});}
    });
-   robot.serial(port);reader.start();status("USB open; detecting RTR-520 firmware.");
-  }catch(Exception e){closeUsb();status("Unable to open robot USB: close stock OpenBot and reconnect.");}
+   robot.serial(port);reader.start();usbDescription("USB serial data open — waiting for RTR-520 firmware.");
+  }catch(Exception e){closeUsb();usbDescription("USB serial open failed. Close OpenBot; unplug and reconnect.");}
  }
  private void closeUsb(){
   if(port==null&&connection==null)return;robot.serial(null);
@@ -112,13 +124,17 @@ public final class MainActivity extends Activity implements RobotLink.UI {
    double cm=Double.parseDouble(height.getText().toString());if(cm<8||cm>100){status("Measure the lens height and enter 8–100 cm.");return;}
    if(ArCoreApk.getInstance().requestInstall(this,!installRequested)==ArCoreApk.InstallStatus.INSTALL_REQUESTED){installRequested=true;return;}
    session=new Session(this);Config config=new Config(session);config.setFocusMode(Config.FocusMode.AUTO);config.setPlaneFindingMode(Config.PlaneFindingMode.HORIZONTAL);
-   config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);boolean raw=session.isDepthModeSupported(Config.DepthMode.RAW_DEPTH_ONLY);boolean depth=raw||session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);if(depth)config.setDepthMode(raw?Config.DepthMode.RAW_DEPTH_ONLY:Config.DepthMode.AUTOMATIC);session.configure(config);
+   config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);boolean raw=session.isDepthModeSupported(Config.DepthMode.RAW_DEPTH_ONLY);boolean depth=raw||session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);if(depth)config.setDepthMode(raw?Config.DepthMode.RAW_DEPTH_ONLY:Config.DepthMode.AUTOMATIC);boolean usePersistent=persistent.isChecked();
+   if(usePersistent){AugmentedImageDatabase db=new AugmentedImageDatabase(session);try(java.io.InputStream in=getAssets().open("home-marker.png")){android.graphics.Bitmap image=BitmapFactory.decodeStream(in);if(image==null)throw new IllegalStateException("Missing home marker");try{db.addImage(HomeLandmark.FRAME,image,HomeLandmark.WIDTH);}finally{image.recycle();}}config.setAugmentedImageDatabase(db);}
+   session.configure(config);
    getPreferences(MODE_PRIVATE).edit().putString("height",height.getText().toString()).apply();
-   robot.newSession();robot.setDepthSupported(depth);camera.configure(session,cm/100);session.resume();gl.onResume();status(depth?"ARCore started. Move slowly to observe textured floor.":"ARCore started; depth unavailable, autonomous mode disabled.");
+   robot.newSession(usePersistent);robot.setDepthSupported(depth);camera.configure(session,cm/100,usePersistent);session.resume();gl.onResume();status(depth?"ARCore started. Move slowly to observe textured floor.":"ARCore started; depth unavailable, autonomous mode disabled.");
   }catch(Exception e){stopAr();status("ARCore could not start. Install/update Google Play Services for AR and allow camera.");}
  }
- private void stopAr(){robot.trackingLost();robot.recover("Tracking paused — stopped.");gl.onPause();camera.configure(null,.25);if(session!=null){try{session.pause();session.close();}catch(Exception ignored){}session=null;}}
+ private void stopAr(){robot.trackingLost();robot.recover("Tracking paused — stopped.");gl.onPause();camera.configure(null,.25,false);if(session!=null){try{session.pause();session.close();}catch(Exception ignored){}session=null;}}
  @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results){super.onRequestPermissionsResult(requestCode,permissions,results);if(requestCode==7&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startAr();}
+ private void usbDescription(String text){robot.usbDescription(text);runOnUiThread(()->{if(usbStatus!=null)usbStatus.setText(text);});}
+ @Override public void navigationStatus(String u,String m){runOnUiThread(()->{if(usbStatus!=null)usbStatus.setText(u);if(mapStatus!=null)mapStatus.setText(m);});}
  @Override public void status(String text){runOnUiThread(()->{if(status!=null)status.setText(text);if(preview!=null)preview.setVisibility(robot.previewRequested()?View.VISIBLE:View.INVISIBLE);});}
  @Override public void announce(String slot){runOnUiThread(()->{if(resumed&&ttsReady&&tts!=null)tts.speak("kitchen".equals(slot)?"Kitchen waypoint reached. Please check delivery.":"Living room waypoint reached. Please check delivery.",android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"delivery");});}
  @Override public void persistLocalStop(boolean locked){getPreferences(MODE_PRIVATE).edit().putBoolean("localStop",locked).apply();}

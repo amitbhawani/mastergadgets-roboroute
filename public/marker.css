@@ -1,0 +1,5 @@
+@page {size:A4 portrait;margin:12mm}
+body{font:14px system-ui,sans-serif;color:#111;margin:12mm auto;width:186mm;max-width:100%;background:#fff}
+h1{font-size:20px;margin:0 0 8px}p{margin:8px 0 14px;line-height:1.4}
+img{display:block;width:180mm;height:180mm;margin:0 auto}
+@media print{body{margin:0;width:186mm;max-width:none}}

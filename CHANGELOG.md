@@ -1,3 +1,9 @@
+## v2.0.0-rc.20 — Persistent home map
+- Offline ARCore fixed 18 cm visual landmark defines a consistent local frame across restarts. Route versions, practice results, historical occupancy and learned encoder diagnostics persist on Mac.
+- Reacquire and confirm the marker/mount; stale floor remains historical, observed obstacles conservatively retained. No blind replay, position-jump or moved-marker reuse. No conversion of RC19 temporary routes.
+- USB attach handling, permission/replug recovery and explicit serial-data diagnostics. Android host-mode charging cannot be disabled from a normal APK.
+- Physical landmark, reboot and playback testing remain pending.
+
 # RC19 — 2027-01-01 (Mac + Android)
 - Prioritize ARCore navigation capture before optional low-resolution preview. Poll each distinct frame for new raw depth, prefer RAW_DEPTH_ONLY when supported, preserve raw-frame timestamp freshness and confidence filtering, and report actual tracking failure and point counts.
 - Show a visually distinct last-known (not live) pose and paused route endpoint; require fresh pose and return to the same heading/location before resuming. Clear depth freshness on tracking loss. No untracked motion is recorded or replayed.

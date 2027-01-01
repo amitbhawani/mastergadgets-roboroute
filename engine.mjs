@@ -1,5 +1,6 @@
 import { Grid, CELL, LIMIT, CLEAR, POSE_TTL, DEPTH_TTL, SONAR_TTL, LINK_TTL, LEASE, validPose, finite, dist, wrap, steering, validateRoute } from './navigation.mjs';
-import { MAX_VERSIONS } from './route-store.mjs';
+import { MAX_VERSIONS, HOME_FRAME } from './route-store.mjs';
+import {WheelCalibration} from './odometry.mjs';
 const ZERO={l:0,r:0},motion=c=>c.l!==0||c.r!==0,slots=['kitchen','home'];
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 // RC2 phone samples its loop clock before USB writes; a serial callback may
@@ -36,7 +37,7 @@ function governedPower(request,previous,speed,elapsed,same){
 }
 export class RobotEngine{
  constructor({now=()=>performance.now(),send=()=>{},live=true,store=null}={}){
-  Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.lastKnownPose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.rawPoseSpeed=0;this.speedHistory=[];this.angularSpeed=0;this.lastMotionStop=null;this.speedHoldUntil=-Infinity;this.speedGovernor='';this.nearSeen=false;this.sonarVerified=false;this.sonarSamples=[];this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.rcManual=false;this.rcFrontBlocked=false;this.rcFrontStop=RC_FRONT_STOP;this.benchUntil=0;this.floorCheckUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.routes={};this.routeVersions=[];this.selectedVersion=null;this.mapDraft=null;this.record=null;this.pausedRecord=null;this.run=null;this.location='unknown';this.status='Connect the Huawei robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.commissioned=false;this.stall=null;this.preview=true;this.autoLight=true;this.rearLight=true;this.turnLights=true;this.darkSince=null;this.brightSince=null;this.brakeUntil=0;this.announcement=null;this.announcementSeq=0;this.wasTransmittedMoving=false;this.cap=LIMIT;
+  Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.lastKnownPose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.rawPoseSpeed=0;this.speedHistory=[];this.angularSpeed=0;this.lastMotionStop=null;this.speedHoldUntil=-Infinity;this.speedGovernor='';this.nearSeen=false;this.sonarVerified=false;this.sonarSamples=[];this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.rcManual=false;this.rcFrontBlocked=false;this.rcFrontStop=RC_FRONT_STOP;this.benchUntil=0;this.floorCheckUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.routes={};this.routeVersions=[];this.selectedVersion=null;this.mapDraft=null;this.record=null;this.pausedRecord=null;this.run=null;this.location='unknown';this.status='Connect the Huawei robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.commissioned=false;this.stall=null;this.preview=true;this.autoLight=true;this.rearLight=true;this.turnLights=true;this.darkSince=null;this.brightSince=null;this.brakeUntil=0;this.announcement=null;this.announcementSeq=0;this.wasTransmittedMoving=false;this.cap=LIMIT;this.resetMapIdentity();
  }
  // A timed-out owner must be visibly released, even while already disarmed.
  // Expire before validating ANY motion/claim/heartbeat, not just on the periodic tick.
@@ -57,12 +58,56 @@ export class RobotEngine{
  releaseOwner(id){this.own(id);this.stop('Control released — robot disarmed.',false);this.owner=null;this.beat=-Infinity;this.lastDriveSeq=-1;}
  newPhone(){this.clearSpeed();this.announcement=null;this.commissioned=false;this.stop('Phone connected — disarmed.',false);this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.lastSonarSample=null;this.phone=null;this.sonarVerified=false;this.nearSeen=false;this.sonarSamples=[];}
  disconnect(){this.clearSpeed();this.commissioned=false;this.stop('Robot connection lost. Use physical cutoff if needed.',true);this.phone=null;this.lastRx=-Infinity;this.sonarVerified=false;this.nearSeen=false;this.sonarSamples=[];this.pose=null;}
- changedSession(session){this.clearSpeed();this.stop('New AR session. Teach the routes again.',false);this.session=session;this.pausedRecord=null;this.commissioned=false;this.grid=new Grid(this.grid.radius);this.mapVersion++;this.routes={};this.routeVersions=[];this.selectedVersion=null;this.pose=null;this.lastKnownPose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.lastDepth=-1;this.location='unknown';this.lastSonarSample=null;this.sonarVerified=false;this.nearSeen=false;this.sonarSamples=[];const saved=this.store?.load(session,this.now());if(saved){this.routes=saved.routes;this.routeVersions=saved.versions||[];this.selectedVersion=saved.selectedVersion??null;this.grid=saved.grid;this.status='Saved routes restored in the same AR session. Recheck hardware and start position.';}}
+ resetMapIdentity(){this.persistentRequested=false;this.persistentFrame=null;this.mapConfirmed=false;this.mapInvalidated=false;this.historyGrid=null;this.restored=false;this.checkpointAt=-Infinity;this.checkpointRevision=-1;this.wheelCalibration=new WheelCalibration();}
+ get mapReady(){return !this.persistentRequested||this.persistentFrame===HOME_FRAME&&this.mapConfirmed&&!this.mapInvalidated&&this.phone?.landmarkState==='landmark-locked';}
+ bindHomeFrame(){
+  this.stop('Home marker acquired. Confirm its fixed location and phone mount.',false);
+  this.persistentFrame=HOME_FRAME;this.mapConfirmed=false;this.grid=new Grid(this.grid.radius);this.routes={};this.routeVersions=[];this.selectedVersion=null;this.pausedRecord=null;this.pose=null;this.lastKnownPose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.lastDepth=-1;this.clearSpeed();this.mapVersion++;
+  const saved=this.store?.loadPersistent?.(HOME_FRAME,this.session,this.now());
+  if(saved){this.restored=true;this.routes=saved.routes;this.routeVersions=saved.versions;this.selectedVersion=saved.selectedVersion;this.historyGrid=saved.grid;this.grid=new Grid(saved.grid.radius);
+   // Historical floor is NOT live clearance. Retain old obstacles conservatively;
+   // only independent fresh floor evidence may clear them.
+   for(const [k,v] of saved.grid.cells)if(v.kind==='obstacle')this.grid.cells.set(k,{...v});
+   this.wheelCalibration=new WheelCalibration(saved.calibration);
+   this.status='Saved home routes restored. Confirm the marker and mount before using them.';
+  }
+ }
+ confirmMap(id){
+  this.own(id);check(this.persistentRequested&&this.persistentFrame===HOME_FRAME&&!this.mapInvalidated&&this.phone?.landmarkState==='landmark-locked'&&this.tracking,'Show the fixed home marker to the Huawei camera first.');
+  check(this.mode==='idle'&&!this.bench&&!motion(this.cmd)&&!motion(this.manualDemand),'Stop movement first.');
+  this.mapConfirmed=true;this.status=this.restored?'Home map restored — verify live clearance before delivery.':'Home map ready. Teach your first route.';this.mapVersion++;
+  try{this.persistVersions(this.routeVersions,this.selectedVersion,this.routes);}catch(e){this.mapConfirmed=false;this.status='Home map storage error. Inspect Mac storage before proceeding.';throw e;}
+ }
+ invalidateMap(message){
+  this.mapInvalidated=true;this.mapConfirmed=false;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.lastKnownPose=null;this.pausedRecord=null;this.clearSpeed();this.wheelCalibration.reset();this.mapVersion++;this.stop(message,true);this.pausedRecord=null;
+ }
+ mergedHomeGrid(){
+  const grid=new Grid(this.grid.radius);if(this.historyGrid)for(const [k,v] of this.historyGrid.cells)grid.cells.set(k,{...v});
+  for(const [k,v] of this.grid.cells)if(grid.cells.has(k)||grid.cells.size<24000)grid.cells.set(k,{...v});
+  return grid;
+ }
+ displayMap(){
+  if(!this.historyGrid)return this.grid.display();
+  const cells=new Map();for(const [i,j,v] of this.historyGrid.display())cells.set(i+','+j,[i,j,v===0?2:1]);
+  for(const [i,j,v] of this.grid.display())cells.set(i+','+j,[i,j,v]);
+  return [...cells.values()];
+ }
+ changedSession(session){this.clearSpeed();this.stop('New AR session. Teach the routes again.',false);this.session=session;this.resetMapIdentity();this.pausedRecord=null;this.commissioned=false;this.grid=new Grid(this.grid.radius);this.mapVersion++;this.routes={};this.routeVersions=[];this.selectedVersion=null;this.pose=null;this.lastKnownPose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.lastDepth=-1;this.location='unknown';this.lastSonarSample=null;this.sonarVerified=false;this.nearSeen=false;this.sonarSamples=[];const saved=this.store?.load(session,this.now());if(saved){this.routes=saved.routes;this.routeVersions=saved.versions||[];this.selectedVersion=saved.selectedVersion??null;this.grid=saved.grid;this.status='Saved routes restored in the same AR session. Recheck hardware and start position.';}}
  report(v){
   const t=this.now();if(!v||typeof v.session!=='string'||!/^[-a-f0-9]{32,36}$/i.test(v.session)||!Number.isSafeInteger(v.seq)||v.seq<=this.lastSeq)return;
   this.lastSeq=v.seq;this.lastRx=t;
   const sessionChanged=v.session!==this.session;if(sessionChanged)this.changedSession(v.session);
   const old=sessionChanged?null:this.phone;const capabilities=Array.isArray(v.parts)?v.parts.filter(k=>['v','s','i','b','wf','wb','wm','lf','lb','ls'].includes(k)):[];this.phone={enabled:v.enabled===true,usb:v.usb===true,board:v.board==='RTR_520'?'RTR_520':null,parts:capabilities,sonar:finite(v.sonar,0,300)?v.sonar:null,voltage:finite(v.voltage,0,20)?v.voltage:null,low:finite(v.low,6,12.6)?v.low:9,rpm:Array.isArray(v.rpm)&&v.rpm.length===2&&v.rpm.every(x=>finite(x,-10000,10000))&&finite(v.rpmAge??0,0,1200)?v.rpm:null,bumper:v.bumper===true,tracking:v.tracking===true,depthSupported:v.depthSupported===true,phoneBattery:finite(v.phoneBattery,0,100)?v.phoneBattery:null,stopReason:typeof v.stopReason==="string"?v.stopReason.slice(0,160):"",directManualSupported:v.directManualSupported===true,rcManualSupported:v.rcManualSupported===true,rcPower80Supported:v.rcPower80Supported===true,anchoredPoseSupported:v.anchoredPoseSupported===true,autoReconnectSupported:v.autoReconnectSupported===true,localStop:v.localStop===true,previewControl:v.previewControl===true,previewEnabled:v.previewEnabled!==false,depthState:["waiting","unsupported","floor-not-recognized","waiting-fresh-depth","sparse-depth","ready","depth-error","confidence-mismatch","tracking-lost"].includes(v.depthState)?v.depthState:null,trackingState:typeof v.trackingState==="string"&&/^[a-z_-]{1,64}$/.test(v.trackingState)?v.trackingState:null,depthPoints:finite(v.depthPoints,0,3000)?v.depthPoints:null,depthFloorPoints:finite(v.depthFloorPoints,0,3000)?v.depthFloorPoints:null,sceneLuma:finite(v.sceneLuma,0,255)?v.sceneLuma:null};
+  this.phone.landmarkState=typeof v.landmarkState==='string'&&/^[a-z-]{1,48}$/.test(v.landmarkState)?v.landmarkState:null;
+  this.phone.usbDescription=typeof v.usbDescription==='string'?v.usbDescription.slice(0,180):null;
+  this.persistentRequested=this.persistentRequested||v.persistentRequested===true;
+  if(this.persistentRequested){
+   const locked=v.mapFrame===HOME_FRAME&&this.phone.landmarkState==='landmark-locked';
+   if(!this.mapInvalidated&&['landmark-shifted','landmark-anchor-lost'].includes(this.phone.landmarkState))this.invalidateMap('Home marker moved or anchor lost — restart tracking at the fixed marker. Saved routes kept.');
+   if(!this.mapInvalidated&&v.mapFrame&&v.mapFrame!==HOME_FRAME)this.invalidateMap('Unexpected map frame — restart at the fixed home marker.');
+   if(!this.mapInvalidated&&locked&&this.phone.tracking&&validPose(v.pose)&&finite(v.poseAge,0,POSE_TTL)&&!this.persistentFrame)this.bindHomeFrame();
+   if(!locked||this.mapInvalidated||!this.persistentFrame)this.phone.tracking=false;
+  }
   const sameLink=old?.usb===true&&old.board==='RTR_520'&&this.phone.usb&&this.phone.board==='RTR_520';
   if(old?.usb&&!sameLink){this.commissioned=false;this.sonarVerified=false;this.nearSeen=false;this.sonarSamples=[];}
   const sonarSample=timedSensor(this.phone.sonar,v.sonarAge,old?.sonar,this.sonarAt,t,sameLink);
@@ -96,7 +141,7 @@ export class RobotEngine{
    if(!previous||sampleTime>=previous.t+30){
     if(previous){
      const delta=dist(previous,p),dt=(sampleTime-previous.t)/1000;
-     if(delta>Math.max(.35,dt*1.2)){if(!this.rcManual||this.mode==='recording'){if(this.armed||!this.lastMotionStop)this.captureMotionStop('position-jump',delta/dt,Math.abs(wrap(p.yaw-previous.yaw))/dt,delta,dt);this.stop('Position jumped — routes invalidated. Teach again.',true);}this.commissioned=false;this.depthAt=-Infinity;this.grid=new Grid(this.grid.radius);this.mapVersion++;this.routes={};this.routeVersions=[];this.selectedVersion=null;this.mapDraft=null;this.pausedRecord=null;this.location='unknown';this.store?.invalidate(this.session);this.clearSpeed();}
+     if(delta>Math.max(.35,dt*1.2)){if(this.persistentRequested){this.invalidateMap('Home frame position jumped — restart tracking at the fixed marker. Saved routes kept.');return;}if(!this.rcManual||this.mode==='recording'){if(this.armed||!this.lastMotionStop)this.captureMotionStop('position-jump',delta/dt,Math.abs(wrap(p.yaw-previous.yaw))/dt,delta,dt);this.stop('Position jumped — routes invalidated. Teach again.',true);}this.commissioned=false;this.depthAt=-Infinity;this.grid=new Grid(this.grid.radius);this.mapVersion++;this.routes={};this.routeVersions=[];this.selectedVersion=null;this.mapDraft=null;this.pausedRecord=null;this.location='unknown';this.store?.invalidate(this.session);this.clearSpeed();}
      else this.rawPoseSpeed=delta/dt;
     }
     this.speedHistory.push({...p,t:sampleTime});
@@ -121,7 +166,7 @@ export class RobotEngine{
    this.pose=p;this.lastKnownPose={...p};this.poseAt=nt;
    }
   }else{this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.clearSpeed();if(this.armed&&!this.bench&&['recording','mission','blocked'].includes(this.mode))this.stop('Tracking lost — stopped.',true);}
-  if(this.phone.depthSupported&&Number.isSafeInteger(v.depthId)&&v.depthId>this.lastDepth&&finite(v.depthAge,0,DEPTH_TTL)&&Array.isArray(v.points)&&v.points.length>=20&&v.points.length<=3000&&this.pose){
+  if(this.phone.depthSupported&&(!this.persistentRequested||this.persistentFrame===HOME_FRAME&&!this.mapInvalidated)&&Number.isSafeInteger(v.depthId)&&v.depthId>this.lastDepth&&finite(v.depthAge,0,DEPTH_TTL)&&Array.isArray(v.points)&&v.points.length>=20&&v.points.length<=3000&&this.pose){
    this.lastDepth=v.depthId;this.depthAt=t-v.depthAge;this.grid.evidence(v.points,t);this.mapVersion++;
   }
   if(this.phone.bumper){if(!this.locked||motion(this.cmd))this.stop('Bumper triggered — inspect robot and clear locally.',true);}
@@ -143,7 +188,13 @@ export class RobotEngine{
    if(!last||dist(p,last)>=.11||Math.abs(wrap(p.yaw-last.yaw))>=.27){if(r.points.length>=1000){this.stop('Route too long. Shorten and teach again.',true);return;}r.points.push({...p});}
    this.grid.markTraversed(p,t);this.mapVersion++;
   }
-  if(!old?.usb&&this.phone.usb)this.status=this.phone.autoReconnectSupported?'Hardware detected — preparing automatically.':'Hardware detected — complete the safety check.';
+  if(this.persistentRequested&&this.mapReady&&this.tracking){
+   if(this.armed&&this.rcManual&&!this.bench&&this.mode==='idle'&&motion(this.cmd)&&this.rcHealthy()&&this.phone.sonar!==null&&t-this.sonarAt<=SONAR_TTL&&this.poseSpeed>.025){
+    this.grid.markTraversed(this.pose,t);this.mapVersion++;
+   }
+   this.wheelCalibration.observe(this.pose,v.poseCaptureMs,this.phone.rpm,v.rpmCaptureMs,this.cmd,this.armed&&!this.bench&&['idle','recording'].includes(this.mode)&&this.rcHealthy());
+  }else this.wheelCalibration.reset();
+  if(!old?.usb&&this.phone.usb&&!this.persistentFrame)this.status=this.phone.autoReconnectSupported?'Hardware detected — preparing automatically.':'Hardware detected — complete the safety check.';
  }
  captureMotionStop(reason,speed,angular,delta,seconds){
   // No images or private location are saved. Preserve the measured event
@@ -187,7 +238,7 @@ export class RobotEngine{
  // Recording is supervised manual driving plus spatial capture, not autonomy.
  // A fresh real sonar sample is required, but its near/far commissioning ritual
  // remains a prerequisite for autonomous delivery rather than recording.
- teachingHealthy(){return this.tracking&&(this.rcManual?this.rcHealthy()&&this.phone.parts.includes('s')&&this.phone.sonar!==null&&this.now()-this.sonarAt<=SONAR_TTL:this.floorHealthy());}
+ teachingHealthy(){return this.mapReady&&this.tracking&&(this.rcManual?this.rcHealthy()&&this.phone.parts.includes('s')&&this.phone.sonar!==null&&this.now()-this.sonarAt<=SONAR_TTL:this.floorHealthy());}
  finishManual(id){this.own(id);check(this.armed&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&!motion(this.manualDemand),'Release all directions and finish recording first.');this.stop('Drive mode ended — robot disarmed.',false);}
  arm(id,mode,checks){
   this.own(id);check(this.mode==='idle'&&!this.armed&&!this.locked&&!this.mapDraft&&this.hardware(),'Stop, clear and connect the RTR-520 first.');
@@ -252,8 +303,11 @@ export class RobotEngine{
  }
  release(id,seq){this.own(id);if(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq){this.lastDriveSeq=seq;this.rcFrontBlocked=false;if(this.mode==='floor-check'){this.stop('Floor check cancelled — stopped.',false);}else if(['mission','blocked'].includes(this.mode)){this.stop('Delivery stopped by controller.',true);}else if(['idle','recording'].includes(this.mode)){this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.speedGovernor='';this.transmit(true);}}}
  nextRouteVersion(){return Math.max(0,...this.routeVersions.map(v=>v.id))+1;}
- selectVersion(id,version){this.own(id);check(this.mode==='idle'&&!this.bench&&!this.pausedRecord&&!this.mapDraft&&!motion(this.cmd)&&!motion(this.manualDemand),'Stop movement and finish or discard the recording first.');const v=this.routeVersions.find(v=>v.id===version);check(v,'Saved version not available in this tracking session.');if(this.selectedVersion===version)return;this.persistVersions(this.routeVersions,version,v.routes);this.selectedVersion=version;this.routes=v.routes;this.status='Viewing V'+version+' — select a delivery or practice run.';}
- persistVersions(versions,selectedVersion,routes){this.store?.save(this.session,routes,this.grid,{versions,selectedVersion});}
+ selectVersion(id,version){this.own(id);check(this.mapReady,'Confirm the home marker first.');check(this.mode==='idle'&&!this.bench&&!this.pausedRecord&&!this.mapDraft&&!motion(this.cmd)&&!motion(this.manualDemand),'Stop movement and finish or discard the recording first.');const v=this.routeVersions.find(v=>v.id===version);check(v,'Saved version not available in this tracking session.');if(this.selectedVersion===version)return;this.persistVersions(this.routeVersions,version,v.routes);this.selectedVersion=version;this.routes=v.routes;this.status='Viewing V'+version+' — select a delivery or practice run.';}
+ persistVersions(versions,selectedVersion,routes){
+  if(this.persistentRequested){check(this.mapReady,'Confirm the fixed home marker before saving.');this.store?.savePersistent?.(HOME_FRAME,this.session,routes,this.mergedHomeGrid(),{versions,selectedVersion},this.wheelCalibration.samples);this.checkpointAt=this.now();this.checkpointRevision=this.mapVersion;}
+  else this.store?.save(this.session,routes,this.grid,{versions,selectedVersion});
+ }
  begin(id,slot){this.own(id);check(!this.mapDraft,'Save or discard the map plan first.');check(!this.pausedRecord,'Resume or discard the paused route first.');check(this.armed&&!this.locked&&!this.bench&&this.mode==='idle'&&!motion(this.cmd)&&!motion(this.manualDemand)&&this.teachingHealthy()&&slots.includes(slot),'Start driving, release all directions, and wait for live tracking and sonar.');
   const version=!this.selectedVersion||this.routes[slot]?this.nextRouteVersion():this.selectedVersion;check(version<=MAX_VERSIONS,'Route library is full for this tracking session.');
   const other=slot==='kitchen'?'home':'kitchen',existing=version===this.selectedVersion?this.routes[other]:null;if(existing)check(dist(existing.points.at(-1),this.pose)<.45,'Start at the correct endpoint.');
@@ -271,7 +325,7 @@ export class RobotEngine{
  // Map planning can never arm or move the robot. Every segment is generated by
  // the same footprint-aware known-free planner used by delivery.
  planOnMap(id,slot,targets){
-  this.own(id);check(!this.armed&&this.mode==='idle'&&!this.pausedRecord&&!motion(this.cmd)&&!motion(this.manualDemand)&&this.tracking&&this.depthFresh,'Stop manual driving and wait for a live depth map.');
+  this.own(id);check(this.mapReady,'Confirm the home marker first.');check(!this.armed&&this.mode==='idle'&&!this.pausedRecord&&!motion(this.cmd)&&!motion(this.manualDemand)&&this.tracking&&this.depthFresh,'Stop manual driving and wait for a live depth map.');
   check(slots.includes(slot)&&Array.isArray(targets)&&targets.length>=1&&targets.length<=12&&targets.every(p=>finite(p?.x)&&finite(p?.z)),'Choose a valid map destination.');
   const version=!this.selectedVersion||this.routes[slot]?this.nextRouteVersion():this.selectedVersion;check(version<=MAX_VERSIONS,'Route library is full for this tracking session.');
   const other=slot==='kitchen'?'home':'kitchen',existing=version===this.selectedVersion?this.routes[other]:null;if(existing)check(dist(existing.points.at(-1),this.pose)<.45,'Start at the correct endpoint.');
@@ -283,12 +337,12 @@ export class RobotEngine{
   for(let i=1;i<points.length;i++){const prev=points[i-1],p=points[i];p.yaw=Math.atan2(p.z-prev.z,p.x-prev.x);}
   this.mapDraft={session:this.session,slot,version,origin,targets:targets.map(p=>({x:p.x,z:p.z})),points};this.status='Map preview V'+version+' — no movement. Save when the route is correct.';
  }
- saveMapRoute(id){this.own(id);const d=this.mapDraft;check(d&&d.session===this.session&&!this.armed&&this.mode==='idle'&&this.depthFresh&&this.tracking,'Plan a route with a live depth map first.');check(dist(d.origin,this.pose)<=.12&&Math.abs(wrap(d.origin.yaw-this.pose.yaw))<=.25,'Robot moved from the plan start. Plan again.');
+ saveMapRoute(id){this.own(id);check(this.mapReady,'Confirm the home marker first.');const d=this.mapDraft;check(d&&d.session===this.session&&!this.armed&&this.mode==='idle'&&this.depthFresh&&this.tracking,'Plan a route with a live depth map first.');check(dist(d.origin,this.pose)<=.12&&Math.abs(wrap(d.origin.yaw-this.pose.yaw))<=.25,'Robot moved from the plan start. Plan again.');
   check(validateRoute(d.points),'Choose a route of at least 60 cm.');check(d.points.slice(1).every((p,i)=>this.grid.visible(d.points[i],p)),'The map changed or path is blocked. Plan again.');this.saveVersion(d.version,d.slot,d.points);this.mapDraft=null;this.location='unknown';this.status='Map route V'+d.version+' saved. Prepare and practice from the recorded start.';
  }
  discardMapRoute(id){this.own(id);check(this.mode==='idle','Stop before discarding a plan.');this.mapDraft=null;this.status='Map plan discarded.';}
  dispatchMission(id,slot,checks,version,practice=false){
-  this.own(id);
+  this.own(id);check(this.mapReady,'Confirm the fixed home marker first.');
   check(version===undefined||version===this.selectedVersion,'Select the intended saved version first.');
   check(!this.rcManual,'Prepare autonomous delivery before starting a run.');
   check(!this.locked,'Inspect the robot and explicitly Start driving after a safety stop.');
@@ -301,7 +355,7 @@ export class RobotEngine{
   if(!this.armed){check(this.commissioned,'Confirm first-time hardware setup first.');this.startDrive(id,checks,'floor');}
   try{this.mission(id,slot,practice===true);}catch(e){if(this.armed&&this.mode==='idle')this.stop('Delivery did not start — stopped.',false);throw e;}
  }
- mission(id,slot,practice=false){this.own(id);check(!this.pausedRecord,'Resume or discard paused recording first.');check(this.armed&&!this.bench&&!this.rcManual&&this.mode==='idle'&&!motion(this.cmd)&&this.floorHealthy()&&this.tracking&&this.depthFresh,'Floor driving, live depth, and tracking are required.');const route=this.routes[slot];check(route?.session===this.session&&validateRoute(route.points),'Teach this direction first.');check(dist(route.points[0],this.pose)<=.35&&Math.abs(wrap(route.points[0].yaw-this.pose.yaw))<=.55,'Place robot at the recorded starting point and heading.');
+ mission(id,slot,practice=false){this.own(id);check(this.mapReady,'Confirm the fixed home marker first.');check(!this.pausedRecord,'Resume or discard paused recording first.');check(this.armed&&!this.bench&&!this.rcManual&&this.mode==='idle'&&!motion(this.cmd)&&this.floorHealthy()&&this.tracking&&this.depthFresh,'Floor driving, live depth, and tracking are required.');const route=this.routes[slot];check(route?.session===this.session&&validateRoute(route.points),'Teach this direction first.');check(dist(route.points[0],this.pose)<=.35&&Math.abs(wrap(route.points[0].yaw-this.pose.yaw))<=.55,'Place robot at the recorded starting point and heading.');
   this.run={slot,version:this.selectedVersion,practice,points:route.points,index:1,started:this.now(),planAt:-Infinity,stallAt:this.now(),stallPose:{...this.pose},blockedAt:null};this.mode='mission';this.location='unknown';this.status=(practice?'Practicing ':'Navigating ')+'V'+(this.selectedVersion??1)+' to '+(slot==='kitchen'?'kitchen':'living room')+'.';this.tone++;this.transmit(true);
  }
  stop(msg='Emergency stop. Inspect robot.',latch=true){const practice=this.run?.practice?this.run:null;this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.armed=false;this.bench=false;this.rcManual=false;this.rcFrontBlocked=false;this.floorCheckUntil=0;if(this.record&&this.record.session===this.session&&this.record.points.length>0)this.pausedRecord=this.record;this.record=null;this.mapDraft=null;this.run=null;this.planned=[];this.mode='idle';this.stall=null;this.speedGovernor='';this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);if(practice)this.recordPractice(practice,msg.startsWith('Destination reached'));}
@@ -331,6 +385,7 @@ export class RobotEngine{
   if(this.mode==='recording'&&!this.teachingHealthy()){this.stop('Route recording paused — live tracking or sonar lost.',true);return;}
   if(this.mode==='recording'&&t-this.record.started>180000)this.stop('Recording time limit reached.',true);
   if(this.run&&this.armed){
+   if(!this.mapReady){this.stop('Home map no longer verified — stopped.',true);return;}
    const r=this.run,p=this.pose,goal=r.points.at(-1);if(!this.depthFresh){this.stop('New depth measurements unavailable — stopped.',true);return;}
    if(t-r.started>180000){this.stop('Mission timeout — stopped.',true);return;}
    if(dist(p,goal)<.24&&r.index>=r.points.length-2){this.location=r.slot;this.announcement={slot:r.slot,until:t+1500};this.announcementSeq++;this.stop('Destination reached within tracked tolerance. Verify actual arrival.',false);return;}
@@ -363,11 +418,14 @@ export class RobotEngine{
    }
   }
   this.transmit();
+  if(this.persistentRequested&&this.mapReady&&this.tracking&&this.mode==='idle'&&!this.bench&&!motion(this.cmd)&&!motion(this.manualDemand)&&this.mapVersion!==this.checkpointRevision&&t-this.checkpointAt>=5000){
+   try{this.persistVersions(this.routeVersions,this.selectedVersion,this.routes);}catch(e){this.checkpointAt=t;this.status='Home map could not be saved: '+String(e.message).slice(0,100);}
+  }
  }
  state(includeMap=false){
   this.expireOwner();
   const resumeDistance=this.tracking&&this.pausedRecord?dist(this.pose,this.pausedRecord.points.at(-1)):null;const resumeHeading=resumeDistance!==null?Math.abs(wrap(this.pose.yaw-this.pausedRecord.points.at(-1).yaw)):null;
   const routes=Object.fromEntries(slots.map(k=>[k,this.routes[k]?{points:this.routes[k].points,meters:this.routes[k].points.slice(1).reduce((n,p,i)=>n+dist(p,this.routes[k].points[i]),0)}:null]));
-  return {live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,rcManual:this.rcManual,rcFrontStop:this.rcFrontStop,rcFrontBlocked:this.rcFrontBlocked,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<BATTERY_TTL?this.phone.voltage:null,batteryAge:this.connected&&Number.isFinite(this.batteryAt)?Math.round(this.now()-this.batteryAt):null,batteryCutoff:this.connected?this.phone.low+.15:null,batteryReady:this.connected&&!this.batteryProblem(),benchRemaining:this.bench?Math.max(0,Math.ceil((this.benchUntil-this.now())/1000)):0,sonarVerified:this.sonarVerified,sonarLive:this.sonarLive,selectedVersion:this.selectedVersion,mapDraft:this.mapDraft?{slot:this.mapDraft.slot,version:this.mapDraft.version,targets:this.mapDraft.targets,points:this.mapDraft.points}:null,versions:this.routeVersions.map(v=>({id:v.id,practice:v.practice||{},routes:Object.fromEntries(slots.map(k=>[k,v.routes[k]?{meters:v.routes[k].points.slice(1).reduce((n,p,i)=>n+dist(p,v.routes[k].points[i]),0)}:null]))})),teachingReady:!this.bench&&!this.locked&&this.armed&&this.teachingHealthy(),nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,depthAge:Number.isFinite(this.depthAt)?Math.max(0,Math.round(this.now()-this.depthAt)):null,pose:this.tracking?this.pose:null,lastKnownPose:this.lastKnownPose,resumeDistance,resumeHeading,resumeReady:resumeDistance!==null&&resumeDistance<=.18&&resumeHeading<=.35,poseSpeed:this.poseSpeed,rawPoseSpeed:this.rawPoseSpeed,angularSpeed:this.angularSpeed,lastMotionStop:this.lastMotionStop,speedGovernor:this.speedGovernor,cmd:this.cmd,routes,commissioned:this.commissioned,preview:this.preview,pausedRecord:this.pausedRecord?{slot:this.pausedRecord.slot,version:this.pausedRecord.version,points:this.pausedRecord.points}:null,record:this.record?{slot:this.record.slot,version:this.record.version,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,version:this.run.version,practice:this.run.practice,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,autoLight:this.autoLight,rearLight:this.rearLight,turnLights:this.turnLights,sound:this.sound,...(includeMap?{map:this.grid.display()}: {})};
+  return {persistentRequested:this.persistentRequested,mapReady:this.mapReady,persistentFrame:this.persistentFrame,mapConfirmed:this.mapConfirmed,mapInvalidated:this.mapInvalidated,restored:this.restored,liveCellCount:this.grid.cells.size,historicalCellCount:this.historyGrid?.cells.size??0,odometry:this.wheelCalibration.summary(this.connected?this.phone?.rpm:null),live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,rcManual:this.rcManual,rcFrontStop:this.rcFrontStop,rcFrontBlocked:this.rcFrontBlocked,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<BATTERY_TTL?this.phone.voltage:null,batteryAge:this.connected&&Number.isFinite(this.batteryAt)?Math.round(this.now()-this.batteryAt):null,batteryCutoff:this.connected?this.phone.low+.15:null,batteryReady:this.connected&&!this.batteryProblem(),benchRemaining:this.bench?Math.max(0,Math.ceil((this.benchUntil-this.now())/1000)):0,sonarVerified:this.sonarVerified,sonarLive:this.sonarLive,selectedVersion:this.selectedVersion,mapDraft:this.mapDraft?{slot:this.mapDraft.slot,version:this.mapDraft.version,targets:this.mapDraft.targets,points:this.mapDraft.points}:null,versions:this.routeVersions.map(v=>({id:v.id,practice:v.practice||{},routes:Object.fromEntries(slots.map(k=>[k,v.routes[k]?{meters:v.routes[k].points.slice(1).reduce((n,p,i)=>n+dist(p,v.routes[k].points[i]),0)}:null]))})),teachingReady:!this.bench&&!this.locked&&this.armed&&this.teachingHealthy(),nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,depthAge:Number.isFinite(this.depthAt)?Math.max(0,Math.round(this.now()-this.depthAt)):null,pose:this.tracking?this.pose:null,lastKnownPose:this.lastKnownPose,resumeDistance,resumeHeading,resumeReady:resumeDistance!==null&&resumeDistance<=.18&&resumeHeading<=.35,poseSpeed:this.poseSpeed,rawPoseSpeed:this.rawPoseSpeed,angularSpeed:this.angularSpeed,lastMotionStop:this.lastMotionStop,speedGovernor:this.speedGovernor,cmd:this.cmd,routes,commissioned:this.commissioned,preview:this.preview,pausedRecord:this.pausedRecord?{slot:this.pausedRecord.slot,version:this.pausedRecord.version,points:this.pausedRecord.points}:null,record:this.record?{slot:this.record.slot,version:this.record.version,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,version:this.run.version,practice:this.run.practice,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,autoLight:this.autoLight,rearLight:this.rearLight,turnLights:this.turnLights,sound:this.sound,...(includeMap?{map:this.displayMap()}: {})};
  }
 }
