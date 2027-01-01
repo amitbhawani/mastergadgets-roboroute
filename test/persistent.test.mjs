@@ -19,7 +19,7 @@ function fixture(t){
 }
 function robot(store,session=B){
  let now=0,seq=0;const sent=[],e=new RobotEngine({store,now:()=>now,send:x=>sent.push(x)});e.claim(id);e.newPhone();
- function report(extra={}){now+=100;e.heartbeat(id);e.report({seq:++seq,session,enabled:true,usb:true,board:'RTR_520',parts:['s','v','b','wf','wb'],sonar:150,sonarSample:seq,sonarAge:0,voltage:11.5,voltageAge:0,rpm:[0,0],rpmAge:0,tracking:true,pose:{x:0,z:0,yaw:0},poseAge:0,anchoredPoseSupported:true,poseCaptureMs:now,persistentRequested:true,mapFrame:HOME_FRAME,landmarkState:'landmark-locked',depthSupported:true,phoneBattery:80,directManualSupported:true,rcPower80Supported:true,...extra});e.tick();}
+ function report(extra={},delta=100,heartbeat=true){now+=delta;if(heartbeat)e.heartbeat(id);e.report({seq:++seq,session,enabled:true,usb:true,board:'RTR_520',parts:['s','v','b','wf','wb'],sonar:150,sonarSample:seq,sonarAge:0,voltage:11.5,voltageAge:0,rpm:[0,0],rpmAge:0,tracking:true,pose:{x:0,z:0,yaw:0},poseAge:0,anchoredPoseSupported:true,poseCaptureMs:now,persistentRequested:true,mapFrame:HOME_FRAME,landmarkState:'landmark-locked',depthSupported:true,phoneBattery:80,directManualSupported:true,rcPower80Supported:true,...extra});e.tick();}
  return {e,report,sent,store};
 }
 test('persistent route and practice reframe on a fresh process and AR session only after actual marker pose',t=>{
@@ -60,4 +60,16 @@ test('encoder scale requires multiple measured straight runs and fresh synchroni
  for(let i=37;i<80;i++)c.observe({x:i*.04,z:0,yaw:0},i*100,[800,800],i*100-400,{l:.8,r:.8},true);
  assert.equal(c.samples.length,n);
  const bad=new WheelCalibration([.02,.2,.8]);assert.equal(bad.summary([800,800]).estimatedSpeed,null);
+});
+
+test('stationary confirmation recovers expired controller without arming; never steals another owner',t=>{
+ const store=fixture(t),{e,report,sent}=robot(store);
+ report();report({},1200,false);assert.equal(e.state().owner,null);
+ e.confirmMap(id);assert.equal(e.mapConfirmed,true);assert.equal(e.owner,id);assert.equal(e.armed,false);
+ assert.ok(sent.every(c=>c.l===0&&c.r===0));
+ e.releaseOwner(id);e.claim('b'.repeat(32));assert.throws(()=>e.confirmMap(id),/Another controller/);
+});
+test('stationary confirmation requires live marker and disarmed robot',t=>{
+ const store=fixture(t),{e,report}=robot(store);report();e.armed=true;assert.throws(()=>e.confirmMap(id),/disarm/);e.armed=false;
+ report({landmarkState:'landmark-anchor-paused',tracking:false,mapFrame:''});assert.throws(()=>e.confirmMap(id),/marker/);assert.equal(e.mapConfirmed,false);
 });

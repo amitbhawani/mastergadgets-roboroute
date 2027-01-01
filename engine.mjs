@@ -73,8 +73,11 @@ export class RobotEngine{
   }
  }
  confirmMap(id){
-  this.own(id);check(this.persistentRequested&&this.persistentFrame===HOME_FRAME&&!this.mapInvalidated&&this.phone?.landmarkState==='landmark-locked'&&this.tracking,'Show the fixed home marker to the Huawei camera first.');
-  check(this.mode==='idle'&&!this.bench&&!motion(this.cmd)&&!motion(this.manualDemand),'Stop movement first.');
+  this.expireOwner();check(!this.owner||this.owner===id,'Another controller is active. Release it first.');check(this.persistentRequested&&this.persistentFrame===HOME_FRAME&&!this.mapInvalidated&&this.phone?.landmarkState==='landmark-locked'&&this.tracking,'Show the fixed home marker to the Huawei camera first.');
+  check(!this.armed&&this.mode==='idle'&&!this.bench&&!this.mapDraft&&!motion(this.cmd)&&!motion(this.manualDemand)&&this.poseSpeed<.05,'Stop and disarm before confirming the home marker.');
+  // Confirming a stationary map is not an arm. Atomically claim a free/expired lease
+  // after rechecking the landmark; an existing other owner is never overridden.
+  this.claim(id);
   this.mapConfirmed=true;this.status=this.restored?'Home map restored — verify live clearance before delivery.':'Home map ready. Teach your first route.';this.mapVersion++;
   try{this.persistVersions(this.routeVersions,this.selectedVersion,this.routes);}catch(e){this.mapConfirmed=false;this.status='Home map storage error. Inspect Mac storage before proceeding.';throw e;}
  }

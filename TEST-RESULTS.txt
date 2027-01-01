@@ -1,3 +1,5 @@
+RC21: Live RC20 dashboard showed recognized landmark, then control expired during confirmation. Native confirmation blocked heartbeat; stationary confirm now atomically claims free lease, with no motion. Retest on physical dashboard after installing Mac update.
+
 RoboRoute 2.0.0-rc.20 — 2027-01-01
 Local software verification: restored route versions across independent Mac engine and AR session identities, marker acquisition and confirmation, preservation of old temporary data, historical floor excluded from planner, shifted/unknown marker and pose jump fail closed, and encoder calibration diagnostics. Android compilation and package signing are checked by GitHub release workflow. No physical marker recognition, USB replug, reboot relocalization or autonomous playback has yet been demonstrated. Physical acceptance is required; do not sell as finished or certified.
 

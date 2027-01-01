@@ -1,3 +1,7 @@
+## v2.0.0-rc.21 — Mac-only controller confirmation fix
+- Home marker confirmation atomically acquires an unowned controller while disarmed; no prior Take control required. Other owners, moving/armed robot, stale marker or invalid frame remain blocked.
+- Nonblocking confirmation dialogs prevent heartbeat starvation; no timing or motor protection relaxation. Keep Android RC20.
+
 ## v2.0.0-rc.20 — Persistent home map
 - Offline ARCore fixed 18 cm visual landmark defines a consistent local frame across restarts. Route versions, practice results, historical occupancy and learned encoder diagnostics persist on Mac.
 - Reacquire and confirm the marker/mount; stale floor remains historical, observed obstacles conservatively retained. No blind replay, position-jump or moved-marker reuse. No conversion of RC19 temporary routes.

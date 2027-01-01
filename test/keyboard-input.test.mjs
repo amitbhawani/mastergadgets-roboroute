@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {webcrypto} from 'node:crypto';
 const source=fs.readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
 function harness(){
- const element=(direction)=>({dataset:direction?{dir:direction}:{},disabled:false,open:false,listeners:{},classList:{add(){},remove(){}},addEventListener(k,f){this.listeners[k]=f;},setPointerCapture(){}});
+ const element=(direction)=>({dataset:direction?{dir:direction}:{},disabled:false,open:false,listeners:{},classList:{add(){},remove(){}},addEventListener(k,f){this.listeners[k]=f;},setPointerCapture(){},showModal(){this.open=true},close(value){this.returnValue=value;this.open=false;this.onclose?.()}});
  const buttons=Object.fromEntries(['up','down','left','right','upLeft','upRight','downLeft','downRight'].map(k=>[k,element(k)])),els={},listeners={},windowListeners={},requests=[],intervals=new Map();let nextInterval=0;
  const doc={hidden:false,getElementById(k){return els[k]??=element();},querySelectorAll(q){return q.startsWith('[data-dir]')?Object.values(buttons):[]},querySelector(q){return buttons[q.match(/data-dir="(.*?)"/)?.[1]]},addEventListener(k,f){listeners[k]=f}};
  const context=vm.createContext({crypto:webcrypto,document:doc,window:{addEventListener(k,f){windowListeners[k]=f}},fetch(url,opts){if(!opts?.body)return new Promise(()=>{});requests.push(JSON.parse(opts.body));return Promise.resolve({ok:true,json:async()=>({ok:true})});},setInterval(f){const i=++nextInterval;intervals.set(i,f);return i;},clearInterval(i){intervals.delete(i);},clearTimeout(){},setTimeout(){},console});
@@ -73,4 +73,16 @@ test('RC keyboard demand is 80% through repeats and all four directions',async()
   for(const f of h.intervals.values())f();await h.flush();assert.deepEqual([h.requests.at(-1).l,h.requests.at(-1).r],[l,r]);
   h.key('keyup',key);await h.flush();assert.equal(h.requests.at(-1).action,'release');
  }
+});
+
+test('home confirmation stays nonblocking and sends exactly one stationary confirm action',async()=>{
+ const h=harness();vm.runInContext('s.armed=false;s.owner=null',h.context);
+ const pending=h.els.confirmMap.onclick();assert.equal(h.els.confirmDialog.open,true);
+ assert.equal(h.requests.length,0);h.key('keydown','ArrowUp');assert.equal(h.requests.length,0);
+ h.els.confirmDialog.close('yes');await h.flush();assert.deepEqual(h.requests.map(x=>x.action),['confirm-map']);
+});
+test('closing or hiding confirmation sends no action',async()=>{
+ const h=harness();vm.runInContext('s.armed=false;s.owner=null',h.context);
+ void h.els.confirmMap.onclick();h.els.confirmDialog.close('cancel');await h.flush();assert.equal(h.requests.length,0);
+ void h.els.confirmMap.onclick();h.doc.hidden=true;h.listeners.visibilitychange();await h.flush();assert.equal(h.requests.length,0);
 });

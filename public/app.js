@@ -7,6 +7,13 @@ function next(){return ++seq;}
 async function req(url,v,keepalive=false){const r=await fetch(url,v===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v),keepalive});if(!r.ok){const j=await r.json().catch(()=>({}));throw Error(j.error||'Connection error');}return r.json();}
 function error(e){$('toast').textContent=e.message||String(e);$('toast').hidden=false;clearTimeout(toast);toast=setTimeout(()=>$('toast').hidden=true,4000);}
 async function action(action,v={},quiet=false,keepalive=false){try{await req('/api/action',{action,id,...v},keepalive);return true;}catch(e){if(!quiet)error(e);if(/Control expired|Take control first|Another controller/.test(e.message)){cancel(false);if(s){s={...s,owner:null,armed:false,bench:false};render();}void poll();}return false;}}
+// A native window.confirm blocks the 250 ms heartbeat while the user reads it.
+// Use a browser dialog that keeps the event loop and safety watchdog running.
+function ask(title,message,accept='Confirm'){
+ const d=$('confirmDialog');if(d.open||document.hidden)return Promise.resolve(false);
+ cancel();$('confirmTitle').textContent=title;$('confirmMessage').textContent=message;$('confirmAccept').textContent=accept;d.returnValue='';
+ return new Promise(resolve=>{d.onclose=()=>{const yes=d.returnValue==='yes'&&!document.hidden;d.onclose=null;resolve(yes);};d.showModal();});
+}
 function own(){return s?.owner===id&&!document.hidden}
 function hardwareReady(){return !!(s?.connected&&s.phone?.usb&&s.phone?.board==='RTR_520'&&s.phone?.enabled&&!s.phone?.bumper);}
 function trackingHelp(){
@@ -29,7 +36,7 @@ function render(){
  const mapReady=s.mapReady!==false;const o=own(),idle=s.mode==='idle',ready=hardwareReady(),available=!s.owner||o,manual=o&&s.armed&&!s.locked&&['idle','recording'].includes(s.mode);
  $('homeMapActions').hidden=!s.persistentRequested;
  $('confirmMap').hidden=!!s.mapConfirmed;
- $('confirmMap').disabled=!(o&&idle&&s.persistentFrame&&!s.mapInvalidated&&s.tracking&&!s.bench&&!held.size&&!s.cmd.l&&!s.cmd.r);
+ $('confirmMap').disabled=!(available&&!document.hidden&&idle&&!s.armed&&s.persistentFrame&&!s.mapInvalidated&&s.tracking&&!s.bench&&!held.size&&!s.cmd.l&&!s.cmd.r);
  $('mapState').textContent=s.persistentRequested?(s.mapInvalidated?'Home map needs relocalization':!s.persistentFrame?'Find home marker':s.tracking?(s.mapConfirmed?'Home map locked':'Confirm home marker'):'Home tracking paused'):$('mapState').textContent;
  $('mapNote').textContent=s.persistentRequested?(s.mapInvalidated?'Saved routes preserved. Restore the original marker and restart tracking on the phone.':!s.persistentFrame?'Print the 18 cm home marker once, fix it upright and point the mounted phone at it.':!s.mapConfirmed?'Confirm the marker is in its original position and the phone mount is unchanged.':(s.restored?'Routes restored. ':'Home map saved automatically. ')+'Muted floor is historical; new depth / supervised exploration confirms clearance.'):'Temporary map: routes only work in this AR session.';
  $('routeStorage').textContent=s.persistentRequested?(s.mapConfirmed?'Saved home map':s.persistentFrame?'Home library · confirm marker':'Home library · waiting for marker'):'Current tracking session';
@@ -90,11 +97,11 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
  if(s.pose||s.lastKnownPose){const p=s.pose||s.lastKnownPose;ctx.save();if(!s.pose)ctx.globalAlpha=.4;ctx.translate(tx(p.x),tz(p.z));ctx.rotate(p.yaw);ctx.fillStyle='#f6b15e';ctx.beginPath();ctx.arc(0,0,Math.max(6,s.radius*k),0,2*Math.PI);ctx.strokeStyle='#f6b15e';ctx.lineWidth=2;ctx.stroke();ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(-7,-8);ctx.lineTo(-7,8);ctx.closePath();ctx.fill();ctx.restore();if(!s.pose){ctx.fillStyle='#c4d3dd';ctx.font='bold 13px system-ui';ctx.fillText('Last known · not live',tx(p.x)+12,tz(p.z)-12);}}
  if(s.pausedRecord?.points?.length){const p=s.pausedRecord.points.at(-1);ctx.strokeStyle='#ffc777';ctx.lineWidth=3;ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),9,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#ffc777';ctx.font='bold 12px system-ui';ctx.fillText('Resume here',tx(p.x)+12,tz(p.z)+20);}
 }
-async function poll(){if(polling)return;polling=true;try{const v=await req('/api/state?map='+mapV);if(v.map){map=v.map;mapV=v.mapVersion;}if(!s&&v.phone?.previewControl)previewOn=v.preview!==false;s=v;render();}catch(e){if(!s){$('login').hidden=false;$('main').hidden=true;}else{$('link').textContent='○ Dashboard link lost';$('status').textContent='Robot should stop. Use physical power cutoff if needed.';cancel(false);document.querySelectorAll('[data-dir],.mission,#record,#enable,#rcManual,#claim,#reset,#bench,#routeLibrary button').forEach(b=>b.disabled=true);}}finally{polling=false;}}
+async function poll(){if(polling)return;polling=true;try{const v=await req('/api/state?map='+mapV);if(v.map){map=v.map;mapV=v.mapVersion;}if(!s&&v.phone?.previewControl)previewOn=v.preview!==false;s=v;render();}catch(e){if(!s){$('login').hidden=false;$('main').hidden=true;}else{$('link').textContent='○ Dashboard link lost';$('status').textContent='Robot should stop. Use physical power cutoff if needed.';cancel(false);document.querySelectorAll('[data-dir],.mission,#record,#enable,#rcManual,#claim,#confirmMap,#reset,#bench,#routeLibrary button').forEach(b=>b.disabled=true);}}finally{polling=false;}}
 $('loginForm').onsubmit=async e=>{e.preventDefault();try{await req('/api/login',{pin:$('pin').value.trim()});await action('claim');await poll();}catch(e){$('loginError').textContent=e.message;}};
 $('togglePreview').onclick=()=>{previewOn=!previewOn;if(s){if(own()&&s.phone?.previewControl)void action('aux',{preview:previewOn});render();}};
 $('claim').onclick=async()=>{if(await action('claim'))await poll();};$('releaseOwner').onclick=async()=>{cancel(false);if(await action('release-owner'))await poll();};$('stop').onclick=()=>{cancel(false);action('stop');};$('reset').onclick=()=>action('reset');$('commission').onclick=()=>{cancel();document.querySelector('.controller-details').open=false;$('setup').showModal();};$('closeSetup').onclick=()=>$('setup').close();
-$('confirmMap').onclick=async()=>{if(!confirm('Confirm the printed marker is fixed at the original location, 18 cm wide, and the phone mounting height and angle have not changed. Robot stationary.'))return;if(await action('confirm-map'))await poll();};
+$('confirmMap').onclick=async()=>{if(!await ask('Save home reference','Confirm the printed marker is fixed at the original location, 18 cm wide, and the phone mounting height and angle have not changed. Robot stationary.','Confirm & save home map'))return;if(await action('confirm-map'))await poll();};
 $('planMap').onclick=async()=>{if(s?.rcManual){if(held.size||desired||!(await action('finish-manual')))return;s={...s,armed:false,rcManual:false};}mapEditing=true;if(s)render();};
 $('map').onclick=async e=>{if(!mapEditing||mapBusy||!mapTransform||!s?.depthFresh||!own())return;const b=$('map').getBoundingClientRect(),m=mapTransform,point={x:( (e.clientX-b.left)*m.w/b.width-m.w/2)/m.k+m.x,z:((e.clientY-b.top)*m.h/b.height-m.h/2)/m.k+m.z};mapBusy=true;try{if(await action('plan-map',{slot:$('slot').value,targets:[...(s?.mapDraft?.targets||[]),point]}))await poll();}finally{mapBusy=false;}};
 $('saveMap').onclick=async()=>{if(await action('save-map')){mapEditing=false;await poll();}};
@@ -116,19 +123,19 @@ $('frontClearance').onchange=()=>{if(s)render();};
 $('rcManual').onclick=async()=>{
  const frontStop=Number($('frontClearance').value||60);
  if(held.size||desired)return;
+ if(s?.armed&&!s.rcManual){if(!(await action('finish-manual')))return;await poll();}
  if(!rcConfirmed){
-  if(!confirm('Confirm: robot stationary and unloaded, adult at physical switch, clear floor in every direction, and direction/release/STOP and USB/Wi-Fi loss physically verified. RC uses up to 80% motor command, not a calibrated speed.'))return;
+  if(!await ask('Start supervised driving','Confirm: robot stationary and unloaded, adult at physical switch, clear floor in every direction, and direction/release/STOP and USB/Wi-Fi loss physically verified. RC uses up to 80% motor command, not a calibrated speed.','Confirm checks'))return;
   rcConfirmed=true;
  }
  if(frontStop<verifiedClearance){
-  if(!confirm(frontStop+' cm reduces the clearance from 100 cm. Confirm that, in an open area at this motor command, you measured stopping distance with ample margin below '+frontStop+' cm. Do not confirm based only on prior movement. Keep an adult at the cutoff.'))return;
+  if(!await ask('Verify braking clearance',frontStop+' cm reduces the clearance from 100 cm. Confirm that, in an open area at this motor command, you measured stopping distance with ample margin below '+frontStop+' cm. Do not confirm based only on prior movement. Keep an adult at the cutoff.','Confirm measured clearance'))return;
   verifiedClearance=frontStop;
  }
- if(s?.armed&&!s.rcManual){if(!(await action('finish-manual')))return;await poll();}
  if(await action('start-drive',{mode:'rc',checks:{physical:true,clearArea:true,direction:true,stop:true,loss:true,frontStop,shorterBrakingVerified:frontStop>=verifiedClearance}}))await poll();
 };
 
-$('record').onclick=()=>s?.pausedRecord?action('resume-record'):action('record',{slot:$('slot').value});$('discardDraft').onclick=()=>{if(confirm('Discard the paused route?'))action('discard-record');};$('save').onclick=()=>{cancel();action('save');};async function dispatch(k,practice=false,version=s?.selectedVersion){if(!checks().physical||!checks().clearArea){$('setup').showModal();return;}await action('dispatch-delivery',{slot:k,checks:checks(),version,practice});}
+$('record').onclick=()=>s?.pausedRecord?action('resume-record'):action('record',{slot:$('slot').value});$('discardDraft').onclick=async()=>{if(await ask('Discard paused route?','This removes only the unsaved paused recording.','Discard'))action('discard-record');};$('save').onclick=()=>{cancel();action('save');};async function dispatch(k,practice=false,version=s?.selectedVersion){if(!checks().physical||!checks().clearArea){$('setup').showModal();return;}await action('dispatch-delivery',{slot:k,checks:checks(),version,practice});}
 for(const k of ['home','kitchen'])$(k).onclick=()=>dispatch(k);
 $('autoLight').onclick=()=>action('aux',{autoLight:!s.autoLight});$('light').onchange=()=>action('aux',{light:Number($('light').value)/100});$('rearLight').onclick=()=>action('aux',{rearLight:!s.rearLight});$('turnLights').onclick=()=>action('aux',{turnLights:!s.turnLights});$('sound').onclick=()=>action('aux',{sound:!s.sound});$('beep').onclick=()=>action('aux',{tone:true});$('simObstacle').onclick=()=>{obstacle=!obstacle;action('sim-obstacle',{enabled:obstacle});};
 // Each held physical input owns its own direction. Compose the translation
@@ -171,7 +178,7 @@ function refreshInputs(){
  void drive(gen);
 }
 function start(d,b,source){
- if(b.disabled||held.has(source)||document.hidden||$('setup').open||!own()||!vectors[d])return;
+ if(b.disabled||held.has(source)||document.hidden||$('setup').open||$('confirmDialog').open||!own()||!vectors[d])return;
  held.set(source,{d,b});refreshInputs();
 }
 function cancel(send=true){
@@ -189,7 +196,7 @@ document.querySelectorAll('[data-dir]').forEach(b=>{
 });
 const editing=target=>!!target?.closest?.('input,textarea,select,[contenteditable="true"],[role="textbox"]');
 document.addEventListener('keydown',e=>{
- const d=arrowKeys[e.key];if(!d||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||editing(e.target)||$('setup').open||document.hidden||!own())return;
+ const d=arrowKeys[e.key];if(!d||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||editing(e.target)||$('setup').open||$('confirmDialog').open||document.hidden||!own())return;
  const b=document.querySelector('[data-dir="'+d+'"]');if(!b||b.disabled)return;
  e.preventDefault();if(!e.repeat)start(d,b,'arrow:'+e.key);
 });
@@ -197,7 +204,7 @@ document.addEventListener('keyup',e=>{if(arrowKeys[e.key]&&held.has('arrow:'+e.k
 document.addEventListener('focusin',e=>{if(editing(e.target)&&held.size)cancel();});
 $('zero').onclick=()=>{cancel(false);action('release',{seq:next()});};
 // On hide, cancel all local motion and release the actual owner. No auto-rearm.
-function suspend(){cancel(false);if(s?.owner===id){action('release-owner',{},true,true);}}
+function suspend(){if($('confirmDialog').open)$('confirmDialog').close('cancel');cancel(false);if(s?.owner===id){action('release-owner',{},true,true);}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();else void poll();});
 window.addEventListener('pagehide',suspend);window.addEventListener('blur',()=>cancel());
 (async()=>{await poll();if(s&&!s.owner&&!document.hidden)await action('claim');setInterval(poll,350);setInterval(async()=>{if(!claimBusy&&own()&&!document.hidden){claimBusy=true;await action('heartbeat',{},true);claimBusy=false;}},250);})();
