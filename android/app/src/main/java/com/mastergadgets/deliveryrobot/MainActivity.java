@@ -37,7 +37,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   tts=new android.speech.tts.TextToSpeech(this,result->{ttsReady=result==android.speech.tts.TextToSpeech.SUCCESS;});
   LinearLayout root=new LinearLayout(this);root.setPadding(16,12,16,12);root.setOrientation(LinearLayout.HORIZONTAL);root.setBackgroundColor(Color.rgb(16,25,35));
   ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1.3f));LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(0,0,14,0);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));
-  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC15");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
+  TextView title=new TextView(this);title.setText("RoboRoute · V2.0 RC19");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
   Button connect=new Button(this);connect.setText("Connect / reset local stop");connect.setOnClickListener(v->prepareRobot());controls.addView(connect);
   Button stop=new Button(this);stop.setText("STOP");stop.setBackgroundColor(Color.rgb(161,34,54));stop.setTextColor(Color.WHITE);stop.setOnClickListener(v->{robot.stop("Phone emergency stop.");});controls.addView(stop);
   Button settingsButton=new Button(this);settingsButton.setText("Connection and camera settings");controls.addView(settingsButton);
@@ -112,7 +112,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
    double cm=Double.parseDouble(height.getText().toString());if(cm<8||cm>100){status("Measure the lens height and enter 8–100 cm.");return;}
    if(ArCoreApk.getInstance().requestInstall(this,!installRequested)==ArCoreApk.InstallStatus.INSTALL_REQUESTED){installRequested=true;return;}
    session=new Session(this);Config config=new Config(session);config.setFocusMode(Config.FocusMode.AUTO);config.setPlaneFindingMode(Config.PlaneFindingMode.HORIZONTAL);
-   config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);boolean depth=session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);if(depth)config.setDepthMode(Config.DepthMode.AUTOMATIC);session.configure(config);
+   config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);boolean raw=session.isDepthModeSupported(Config.DepthMode.RAW_DEPTH_ONLY);boolean depth=raw||session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);if(depth)config.setDepthMode(raw?Config.DepthMode.RAW_DEPTH_ONLY:Config.DepthMode.AUTOMATIC);session.configure(config);
    getPreferences(MODE_PRIVATE).edit().putString("height",height.getText().toString()).apply();
    robot.newSession();robot.setDepthSupported(depth);camera.configure(session,cm/100);session.resume();gl.onResume();status(depth?"ARCore started. Move slowly to observe textured floor.":"ARCore started; depth unavailable, autonomous mode disabled.");
   }catch(Exception e){stopAr();status("ARCore could not start. Install/update Google Play Services for AR and allow camera.");}

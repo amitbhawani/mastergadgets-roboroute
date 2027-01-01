@@ -34,7 +34,7 @@ final class RobotLink {
  private volatile PoseSample pose;
  private volatile DepthSample depth;
  private volatile boolean depthSupported=false,previewRequested=true;
- private volatile String depthState="waiting"; private volatile int sceneLuma=-1; private volatile long sceneAt=0;
+ private volatile String depthState="waiting",trackingState="waiting"; private volatile int depthPoints=0,depthFloorPoints=0; private volatile int sceneLuma=-1; private volatile long sceneAt=0;
  private volatile Command command=Command.ZERO;
  private long lastAnnouncement=-1;
  private long telemetrySeq=0,lastDepthSent=-1,lastHeartbeat=0,lastProbe=0,lastUi=0,lastTone=-1;
@@ -59,15 +59,17 @@ final class RobotLink {
   boolean moving(){return l!=0||r!=0;}
  }
  RobotLink(UI ui,boolean initiallyLocked){this.ui=ui;localLocked=initiallyLocked;if(initiallyLocked)stopReason="Local STOP still latched. Inspect robot." ;try{speaker=new ToneGenerator(AudioManager.STREAM_MUSIC,65);}catch(RuntimeException ignored){}io.scheduleAtFixedRate(this::loopSafe,0,100,TimeUnit.MILLISECONDS);}
- void newSession(){session=UUID.randomUUID().toString();pose=null;depth=null;lastDepthSent=-1;depthSupported=false;recover("New AR session; reconnecting safely.");}
+ void newSession(){session=UUID.randomUUID().toString();pose=null;depth=null;trackingState="waiting";depthState="waiting";depthPoints=depthFloorPoints=0;lastDepthSent=-1;depthSupported=false;recover("New AR session; reconnecting safely.");}
  void setActive(boolean v){active=v;if(!v)recover("Phone paused — stopped.");}
- void setPose(PoseSample p){pose=p;}
+ void setPose(PoseSample p){pose=p;trackingState="tracking";}
  void setDepth(DepthSample d){depth=d;}
  void setDepthSupported(boolean b){depthSupported=b;}
  void depthState(String state){depthState=state;}
+ void depthCounts(int points,int floor){depthPoints=points;depthFloorPoints=floor;}
  boolean previewRequested(){return previewRequested;}
  void sceneLuma(int value,long at){sceneLuma=value;sceneAt=at;}
- void trackingLost(){pose=null;depth=null;if(command.moving()&&!command.mode.equals("bench")&&!command.mode.equals("direct"))recover("Tracking lost — stopped.");}
+ void trackingLost(){trackingLost("camera-paused");}
+ void trackingLost(String reason){trackingState=reason;depthState="tracking-lost";pose=null;depth=null;if(command.moving()&&!command.mode.equals("bench")&&!command.mode.equals("direct"))recover("Tracking lost — stopped.");}
  public void serial(UsbSerialPort p){
   recover("USB changed; waiting for hardware.");synchronized(writeLock){port=p;}board="";parts=Collections.emptySet();sonarAt=voltageAt=0;sonar=voltage=Double.NaN;rpmL=rpmR=Double.NaN;rpmAt=0;lastProbe=0;
   synchronized(serialBuffer){serialBuffer.setLength(0);}
@@ -214,11 +216,11 @@ final class RobotLink {
    long sampleSonarAt=sonarAt,sampleVoltageAt=voltageAt,sampleRpmAt=rpmAt;double sampleSonar=sonar,sampleVoltage=voltage;long sampleNow=now();JSONObject j=new JSONObject();j.put("type","telemetry").put("session",session).put("seq",++telemetrySeq).put("usb",port!=null).put("enabled",enabled).put("board",board).put("parts",new JSONArray(parts)).put("bumper",bumper).put("sonarAge",sampleNow-sampleSonarAt).put("sonarSample",sonarSeq).put("voltageAge",sampleNow-sampleVoltageAt).put("low",low);
    if(Double.isFinite(sampleSonar))j.put("sonar",sampleSonar);if(Double.isFinite(sampleVoltage))j.put("voltage",sampleVoltage);
    if(Double.isFinite(rpmL)&&Double.isFinite(rpmR))j.put("rpm",new JSONArray().put(rpmL).put(rpmR)).put("rpmAge",sampleNow-sampleRpmAt);
-   PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("stopReason",stopReason).put("autoReconnectSupported",true).put("localStop",localLocked).put("directManualSupported",true).put("rcManualSupported",true).put("rcPower80Supported",true).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
+   PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("trackingState",trackingState).put("depthPoints",depthPoints).put("depthFloorPoints",depthFloorPoints).put("stopReason",stopReason).put("autoReconnectSupported",true).put("localStop",localLocked).put("directManualSupported",true).put("rcManualSupported",true).put("rcPower80Supported",true).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
    if(p!=null)j.put("pose",new JSONObject().put("x",p.x).put("z",p.z).put("yaw",p.yaw)).put("poseAge",Math.max(0,sampleNow-p.time)).put("poseCaptureMs",p.time);
-   DepthSample d=depth;if(d!=null&&d.id!=lastDepthSent&&t-d.time<1600){j.put("depthId",d.id).put("depthAge",Math.max(0,t-d.time)).put("points",d.points);lastDepthSent=d.id;}
+   DepthSample d=depth;boolean sendDepth=d!=null&&d.id!=lastDepthSent&&sampleNow-d.time>=0&&sampleNow-d.time<1600;if(sendDepth){j.put("depthId",d.id).put("depthAge",sampleNow-d.time).put("points",d.points);}
    int b=ui.battery();if(b>=0&&b<=100)j.put("phoneBattery",b);
-   if(!socket.send(j.toString()))lost(socket);
+   if(!socket.send(j.toString()))lost(socket);else if(sendDepth)lastDepthSent=d.id;
   }catch(Exception ignored){}
  }
  void jpeg(byte[] b){WebSocket socket=ws;if(previewRequested&&socketReady&&socket!=null&&socket.queueSize()<100000&&b.length<250000)socket.send(okio.ByteString.of(b));}

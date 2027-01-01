@@ -1,3 +1,9 @@
+# RC19 — 2027-01-01 (Mac + Android)
+- Prioritize ARCore navigation capture before optional low-resolution preview. Poll each distinct frame for new raw depth, prefer RAW_DEPTH_ONLY when supported, preserve raw-frame timestamp freshness and confidence filtering, and report actual tracking failure and point counts.
+- Show a visually distinct last-known (not live) pose and paused route endpoint; require fresh pose and return to the same heading/location before resuming. Clear depth freshness on tracking loss. No untracked motion is recorded or replayed.
+- Switch from stationary protected floor mode to supervised direct RC without an emergency-stop cycle. Keep the 80% RC command and protected autonomous limits.
+- RC18 physical observation: connection/camera/USB healthy, V1 draft paused with tracking unavailable, later sonar 49 cm and 11.41 V. Exact camera failure unavailable in RC15. RC19 physical validation pending; APK install starts a new AR session.
+
 # RC18 — 2027-01-01 (Mac only)
 - Import existing RC17 route as V1; retain immutable route versions per tracking session, paired directions, active version preview, version-specific practice results and selection. Backup legacy route format before migration; old coordinate sessions are archived, not replayed.
 - Map-first planning: manual exploration updates live depth grid, then click known-clear destinations with the robot disarmed. Preview and save a version without motor output. Reject unknown/blocked cells, shifted start pose and stale depth.

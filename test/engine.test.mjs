@@ -365,3 +365,19 @@ test('RC16 shorter indoor clearances are opt-in with verified braking; 30 and di
   const f=fixture();assert.throws(()=>f.e.startDrive(id,{...rcChecks,frontStop:stop,shorterBrakingVerified:true},'rc'),/supported front clearance/);
  }
 });
+
+test('RC19 last-known pose is display-only and resume is gated by recovered position',()=>{
+ const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');
+ f.step(200);f.set({pose:{x:.15,z:0,yaw:0}});
+ f.set({tracking:false});assert.equal(e.state().pose,null);assert.deepEqual(e.state().lastKnownPose,{x:.15,z:0,yaw:0});
+ assert.equal(e.state().depthFresh,false);assert.equal(e.state().resumeReady,false);assert.ok(e.pausedRecord);
+ e.startDrive(id,rcChecks,'rc');f.step(500);f.set({pose:{x:.5,z:0,yaw:0},tracking:true});assert.equal(e.state().resumeReady,false);
+ assert.throws(()=>e.resumeRecord(id),/paused position/);
+ f.step(500);f.set({pose:{x:.15,z:0,yaw:0}});assert.equal(e.state().resumeReady,true);e.resumeRecord(id);
+ assert.equal(e.mode,'recording');
+});
+test('RC19 can explicitly switch stationary protected floor to direct RC without auto-motion',()=>{
+ const f=fixture(),e=f.e;e.arm(id,'floor',all);e.manual(id,.65,.65,1);
+ assert.throws(()=>e.finishManual(id));e.release(id,2);e.finishManual(id);assert.equal(e.armed,false);
+ assert.deepEqual(e.cmd,{l:0,r:0});e.startDrive(id,rcChecks,'rc');assert.equal(e.rcManual,true);assert.deepEqual(e.cmd,{l:0,r:0});
+});

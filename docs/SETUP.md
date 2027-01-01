@@ -38,3 +38,6 @@ Open the iPad URL printed in Terminal on Safari, enter access code. Release cont
 Read [HARDWARE-AND-ACCEPTANCE.md](../HARDWARE-AND-ACCEPTANCE.md) and [TEST-RESULTS.txt](../TEST-RESULTS.txt). This is experimental software, not a shipping product. Android RC2 compilation and signature verification passed; physical acceptance and commercial certification remain pending. Use only with a physically supervised unloaded robot until all checks pass; no liquid or payload without validating capacity, balance and braking with the manufacturer. Do not sell as a finished or bug-free autonomous delivery system.
 
 See the [changelog](../CHANGELOG.md) for prior releases and [upstream control audit](UPSTREAM-CONTROL-AUDIT.md) for the RC13 architecture.
+
+## RC19 tracking recovery
+Keep the phone mounted and the app foreground. If tracking stops, stop driving; return to the last measured pose and heading, and allow the phone to relocalize in a well-lit textured view. The last-known arrow is not a live position. RC19 phone reports the tracking reason and valid depth point counts; raw depth still has to be fresh. Installing RC19 Android restarts the AR session; a saved older route is an archive, not a playable map. Re-teach in the new session. Wheel RPM is reported but not yet calibrated into reliable ground distance; no GPS or odometry fallback is used for autonomous motion.
