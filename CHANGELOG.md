@@ -1,3 +1,8 @@
+## v2.0.0-rc.22 — Continuous route teaching (Mac only)
+- Normal RC sonar hold stops motion, not the route lesson. Sensor-related stops keep the existing draft; explicitly re-enabling manual driving automatically resumes capture when the same stationary tracked endpoint and fresh sonar are verified. Never rearm or command motion automatically.
+- Save a paused route at its last verified endpoint without appending an unobserved segment. Eliminate the teaching wall-clock timeout while retaining route point limits. Explicit emergency stop, invalid map, stale telemetry, bumper, and watchdog protections remain.
+- Mac-only; keep RC20 APK. Save unsaved RC21 draft before restarting. Physical route continuation and delivery still require verification.
+
 ## v2.0.0-rc.21 — Mac-only controller confirmation fix
 - Home marker confirmation atomically acquires an unowned controller while disarmed; no prior Take control required. Other owners, moving/armed robot, stale marker or invalid frame remain blocked.
 - Nonblocking confirmation dialogs prevent heartbeat starvation; no timing or motor protection relaxation. Keep Android RC20.
