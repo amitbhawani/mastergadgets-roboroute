@@ -1,0 +1,34 @@
+name: Publish RoboRoute Mac RC18
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/mac-rc18.yml'
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: contains(github.event.head_commit.message, 'Publish RoboRoute RC18')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: bash scripts/package-mac-update.sh
+      - name: Publish Mac-only experimental update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v2.0.0-rc.18 >/dev/null 2>&1; then
+            echo "Release already exists. Refusing to overwrite."
+            exit 1
+          fi
+          gh release create v2.0.0-rc.18 dist/RoboRoute-Mac-Update-v2.0-RC18.zip --target "$GITHUB_SHA" --prerelease --title "Master Gadgets RoboRoute v2.0 RC18 — versioned routes, map planning and practice" --notes "Mac-only update; keep RC15 Android and current AR session. Existing route becomes V1; preserve subsequent versions, select, practice, or plan known-clear map paths. Initial sonar commissioning uses fresh telemetry and verified measured response, not staged near/far placement. Live depth, protected motion, braking and emergency stops remain. Physical autonomous acceptance pending."

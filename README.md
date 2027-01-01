@@ -4,12 +4,12 @@
 
 An independent, open-source robotics project from [Master Gadgets](https://mastergadgets.com), targeting the OpenBot RTR-520 with an Android smartphone, a Mac-hosted control dashboard and optional iPad control.
 
-**Current prerelease: v2.0.0-rc.17 (Mac only) — teach while driving normally.** Keep RC15 Android installed. Click Start driving, select the route, Record, drive, and Save route. Direct RC recording captures spatial waypoints with fresh tracking and sonar, without the artificial near/far sonar commissioning sequence. Prepare autonomous delivery after teaching; autonomous-only checks remain intact. Manual RC remains unchanged: 80% maximum motor command, 60 cm front clearance preselected (shorter than 100 cm requires measured braking verification), 45 cm independent phone fallback, bumpers, battery and link-loss protection. Physical autonomous acceptance remains pending.
+**Current prerelease: v2.0.0-rc.18 (Mac only) — versioned routes, practice and map planning.** Keep RC15 Android installed and leave its AR session running. Existing RC17 saved routes appear as V1; recording a direction again creates a new version, while the other direction completes the active version. Choose a version to view, prepare, practice or deliver. Explore to map observed floor, or plan a route from the robot's current pose by clicking known-clear destinations on the map. Saving a plan never moves the robot. Practice records tracked arrival or stop; it does not silently change motor tuning. Autonomous setup confirms real sonar response and fresh samples rather than requiring a particular 20–30 cm object placement. Live depth, tracking, braking and all stop protections remain required. Physical playback and mapping remain unverified.
 
 ## What it implements
 
 - Manual drive from the Mac or iPad on a trusted local network.
-- Spatial teach-and-repeat route recording with **Go to Kitchen** and **Come Back**.
+- Versioned spatial teach-and-repeat, planned map routes, supervised practice and **Go to Kitchen** / **Come Back**.
 - ARCore visual-inertial position tracking, confidence-filtered raw depth, mapped floor/obstacles, and a planned known-clear detour where one is available. It stops if the route is blocked and no verified alternative exists.
 - USB serial integration with the RTR-520: left/right motor demands, battery voltage, sonar, wheel RPM, bumpers, lights and status indicators where supported by the reported firmware.
 - Phone camera preview and speaker status tones. No supported chassis buzzer command was verified.

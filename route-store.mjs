@@ -1,29 +1,57 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {Grid, finite, validateRoute} from './navigation.mjs';
+const SLOTS=['kitchen','home'];
+export const MAX_VERSIONS=40;
+function validRoutes(routes,session){
+ if(!routes||typeof routes!=='object'||Array.isArray(routes))return null;
+ const result={};
+ for(const k of SLOTS)if(routes[k]){
+  if(routes[k].session!==session||!validateRoute(routes[k].points))return null;
+  result[k]={session,points:routes[k].points};
+ }
+ return result;
+}
 export class RouteStore {
  constructor(file){this.file=file;}
  load(session,now){
   try{
    const a=JSON.parse(fs.readFileSync(this.file,'utf8'));
-   if(a.version!==1||a.session!==session||!finite(a.radius,.22,.65)||!Array.isArray(a.map)||a.map.length>24000)return null;
-   const routes={};
-   for(const k of ['kitchen','home'])if(a.routes?.[k]){
-    if(a.routes[k].session!==session||!validateRoute(a.routes[k].points))return null;
-    routes[k]=a.routes[k];
+   if(![1,2].includes(a.version)||a.session!==session||!finite(a.radius,.22,.65)||!Array.isArray(a.map)||a.map.length>24000)return null;
+   let versions=[],selectedVersion=null;
+   if(a.version===1){
+    const routes=validRoutes(a.routes,session);if(!routes)return null;
+    if(Object.keys(routes).length){versions=[{id:1,routes}];selectedVersion=1;}
+   }else{
+    if(!Array.isArray(a.versions)||a.versions.length>MAX_VERSIONS)return null;
+    const ids=new Set();
+    for(const v of a.versions){
+     const routes=validRoutes(v.routes,session);
+     if(!Number.isSafeInteger(v.id)||v.id<1||v.id>MAX_VERSIONS||ids.has(v.id)||!routes||!Object.keys(routes).length)return null;
+     ids.add(v.id);
+     const practice={};
+     for(const k of SLOTS){const p=v.practice?.[k];if(p&&routes[k]&&Number.isSafeInteger(p.attempts)&&p.attempts>=0&&Number.isSafeInteger(p.arrivals)&&p.arrivals>=0&&p.arrivals<=p.attempts)practice[k]={attempts:p.attempts,arrivals:p.arrivals,last:p.last==='arrived'?'arrived':'stopped'};}
+     versions.push({id:v.id,routes,practice});
+    }
+    versions.sort((a,b)=>a.id-b.id);
+    selectedVersion=a.selectedVersion;
+    if(versions.length?!ids.has(selectedVersion):selectedVersion!==null)return null;
    }
    const grid=new Grid(a.radius);
    for(const p of a.map){
     if(!Array.isArray(p)||p.length!==3||!Number.isInteger(p[0])||!Number.isInteger(p[1])||Math.abs(p[0])>667||Math.abs(p[1])>667||![0,1].includes(p[2]))return null;
     grid.cells.set(p[0]+','+p[1],{kind:p[2]?'obstacle':'floor',at:now,clearCount:0,lastClear:-Infinity});
    }
-   return {routes,grid};
+   return {routes:versions.find(v=>v.id===selectedVersion)?.routes||{},versions,selectedVersion,grid};
   }catch{return null;}
  }
- save(session,routes,grid){
+ save(session,routes,grid,versionState){
   const tmp=this.file+'.tmp';
   fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});
-  fs.writeFileSync(tmp,JSON.stringify({version:1,session,radius:grid.radius,routes,map:grid.display(),savedAt:new Date().toISOString()}),{mode:0o600});
+  // Keep old coordinate sessions as non-replayable archives instead of silently overwriting them.
+  try{const old=JSON.parse(fs.readFileSync(this.file,'utf8'));if(old.session!==session)fs.copyFileSync(this.file,this.file+'.archived-'+Date.now(),fs.constants.COPYFILE_EXCL);else if(old.version===1&&versionState)fs.copyFileSync(this.file,this.file+'.legacy-v1-'+Date.now(),fs.constants.COPYFILE_EXCL);}catch(e){if(e.code!=='ENOENT')throw e;}
+  const base={session,radius:grid.radius,map:grid.display(),savedAt:new Date().toISOString()};
+  fs.writeFileSync(tmp,JSON.stringify(versionState?{...base,version:2,versions:versionState.versions,selectedVersion:versionState.selectedVersion}:{...base,version:1,routes}),{mode:0o600});
   fs.renameSync(tmp,this.file);
  }
  invalidate(session){

@@ -1,6 +1,6 @@
 {
   "name": "mastergadgets-roboroute",
-  "version": "2.0.0-rc.17",
+  "version": "2.0.0-rc.18",
   "private": true,
   "type": "module",
   "description": "Local spatial teach-and-repeat console for RTR-520",

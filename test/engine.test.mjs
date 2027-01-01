@@ -10,7 +10,7 @@ function fixture(){
  const set=v=>{if(v.pose)pose=v.pose;if(v.sonar!==undefined)sonar=v.sonar;if(v.voltage!==undefined)voltage=v.voltage;if(v.voltageAge!==undefined)voltageAge=v.voltageAge;if(v.sonarAge!==undefined)sonarAge=v.sonarAge;if(v.enabled!==undefined)enabled=v.enabled;if(v.usb!==undefined)usb=v.usb;if(v.bumper!==undefined)bumper=v.bumper;if(v.tracking!==undefined)tracking=v.tracking;if(v.depth!==undefined)depth=v.depth;if(v.directManualSupported!==undefined)directManualSupported=v.directManualSupported;if(v.rcManualSupported!==undefined)rcManualSupported=v.rcManualSupported;if(v.rcPower80Supported!==undefined)rcPower80Supported=v.rcPower80Supported;if(v.anchoredPoseSupported!==undefined)anchoredPoseSupported=v.anchoredPoseSupported;if(v.captureTime!==undefined)captureTime=v.captureTime;if(v.rpm!==undefined)rpm=v.rpm;if(v.session)sid=v.session;report();};
  report();step(100);set({sonar:150});step(100);return{e,sent,step,set,report};
 }
-test('arm floor requires actual sonar near/far, fresh hardware and physical checks',()=>{const f=fixture();assert.equal(f.e.sonarVerified,true);assert.throws(()=>f.e.arm(id,'floor',{}));f.e.arm(id,'floor',all);assert.equal(f.e.armed,true);});
+test('arm floor accepts verified sonar, fresh hardware and physical checks',()=>{const f=fixture();assert.equal(f.e.sonarVerified,true);assert.throws(()=>f.e.arm(id,'floor',{}));f.e.arm(id,'floor',all);assert.equal(f.e.armed,true);});
 test('manual deadman, emergency stop, stale sequence, cap',()=>{const f=fixture(),e=f.e;e.arm(id,'floor',all);assert.throws(()=>e.manual(id,1,1,1));e.manual(id,.65,.65,2);assert.throws(()=>e.manual(id,.65,.65,2));f.step(350);assert.deepEqual(e.cmd,{l:0,r:0});e.manual(id,.65,.65,3);e.stop();assert.equal(e.locked,true);assert.deepEqual(f.sent.at(-1).l,0);});
 test('sonar, battery, USB and bumper interlocks stop',()=>{for(const param of [{sonar:20},{voltage:8.9},{usb:false},{bumper:true}]){const f=fixture(),e=f.e;e.arm(id,'floor',all);e.manual(id,.65,.65,1);f.set(param);f.step(100);assert.equal(e.armed,false,JSON.stringify(param));assert.equal(e.cmd.l,0);}});
 test('missed telemetry or lost controller lease stops',()=>{for(const [updates,heart] of [[false,true],[true,false]]){const f=fixture();f.e.arm(id,'floor',all);f.e.manual(id,.65,.65,1);f.step(1200,updates,heart);assert.equal(f.e.armed,false);assert.equal(f.e.cmd.l,0);}});
@@ -65,10 +65,10 @@ test('single Start driving action claims and clears stopped, prepared hardware b
  assert.equal(e.owner,other);assert.equal(e.armed,true);assert.equal(e.locked,false);assert.equal(e.cmd.l,0);
  assert.throws(()=>e.startDrive(id,verified));assert.equal(e.cmd.l,0);
 });
-test('single Start driving refuses actual bumper, unverified sonar and unchecked preflight',()=>{
+test('single Start driving refuses actual bumper, insufficient sonar samples and unchecked preflight',()=>{
  for(const blocker of ['bumper','sonar','checks']){const f=fixture(),e=f.e,verified={...all,clearArea:true};e.stop();
  if(blocker==='bumper')f.set({bumper:true});
- if(blocker==='sonar')e.sonarVerified=false;
+ if(blocker==='sonar'){e.sonarVerified=false;e.sonarSamples=[];}
  if(blocker==='checks')verified.loss=false;
  assert.throws(()=>e.startDrive(id,verified));assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.equal(e.locked,true);}
 });
@@ -195,7 +195,8 @@ test('RC can teach without sonar commissioning, but cannot start autonomous play
  assert.equal(f.sent.at(-1).mode,'direct');e.release(id,10);e.save(id);assert.ok(e.routes.kitchen.points.length>=3);assert.equal(e.sonarVerified,false);
  assert.throws(()=>e.dispatchMission(id,'kitchen',rcChecks));assert.throws(()=>e.mission(id,'kitchen'));
  e.finishManual(id);assert.equal(e.armed,false);assert.equal(e.locked,false);assert.throws(()=>e.dispatchMission(id,'kitchen',rcChecks));
- assert.throws(()=>e.startDrive(id,{...all,clearArea:true},'floor'),/Sonar check/);
+ assert.throws(()=>e.startDrive(id,{...all,sonar:false,clearArea:true},'floor'),/physical checks/);
+ e.startDrive(id,{...all,clearArea:true},'floor');assert.equal(e.sonarVerified,true);assert.equal(e.cmd.l,0);
 });
 test('direct-teach to protected autonomous handoff follows recorded waypoints only after commissioning',()=>{
  const f=fixture(),e=f.e;e.sonarVerified=false;e.nearSeen=false;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');
@@ -203,12 +204,49 @@ test('direct-teach to protected autonomous handoff follows recorded waypoints on
  e.save(id);e.finishManual(id);
  for(let i=7;i>=0;i--){f.step(300);f.set({pose:{x:i*.1,z:0,yaw:0}});}
  assert.throws(()=>e.dispatchMission(id,'kitchen',rcChecks));
- f.set({sonar:25});f.step(100);f.set({sonar:150});f.step(300);assert.equal(e.sonarVerified,true);
- e.startDrive(id,{...all,clearArea:true},'floor');
+ f.step(300);assert.equal(e.sonarVerified,false);assert.equal(e.sonarLive,true);
+ e.startDrive(id,{...all,clearArea:true},'floor');assert.equal(e.sonarVerified,true);
  for(let i=-7;i<=15;i++)for(let j=-7;j<=7;j++)e.grid.add((i+.5)*.15,(j+.5)*.15,'floor',0);
  e.dispatchMission(id,'kitchen',rcChecks);f.step(100);assert.equal(e.mode,'mission');assert.equal(f.sent.at(-1).mode,'auto');assert.ok(e.planned.length);
  for(let i=1;i<=8&&e.run;i++){f.step(400);f.set({pose:{x:i*.1,z:0,yaw:0}});}
  f.step(100);assert.equal(e.location,'kitchen');assert.equal(e.armed,false);assert.equal(e.cmd.l,0);
+});
+test('V1 remains immutable when V2 outbound is recorded; opposite direction completes selected version',()=>{
+ const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');
+ e.begin(id,'kitchen');for(let i=1;i<=8;i++){f.step(300);f.set({pose:{x:i*.1,z:0,yaw:0}});}e.save(id);
+ const v1=JSON.stringify(e.routes.kitchen);assert.equal(e.selectedVersion,1);
+ e.begin(id,'home');for(let i=7;i>=0;i--){f.step(300);f.set({pose:{x:i*.1,z:0,yaw:Math.PI}});}e.save(id);assert.equal(e.selectedVersion,1);
+ e.begin(id,'kitchen');for(let i=1;i<=8;i++){f.step(300);f.set({pose:{x:i*.1,z:.1,yaw:0}});}e.save(id);assert.equal(e.selectedVersion,2);assert.equal(e.routeVersions.length,2);assert.equal(JSON.stringify(e.routeVersions[0].routes.kitchen),v1);assert.ok(!e.routes.home);
+ e.selectVersion(id,1);assert.equal(JSON.stringify(e.routes.kitchen),v1);assert.ok(e.routes.home);
+ e.manual(id,.8,.8,1);assert.throws(()=>e.selectVersion(id,2));e.release(id,2);e.selectVersion(id,2);assert.equal(e.cmd.l,0);
+});
+test('practice is explicit, version-specific, subject to live depth and tracks arrivals',()=>{
+ const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');for(let i=1;i<=8;i++){f.step(300);f.set({pose:{x:i*.1,z:0,yaw:0}});}e.save(id);e.finishManual(id);
+ for(let i=7;i>=0;i--){f.step(300);f.set({pose:{x:i*.1,z:0,yaw:0}});}
+ e.startDrive(id,{...all,clearArea:true},'floor');
+ for(let i=-7;i<=15;i++)for(let j=-7;j<=7;j++)e.grid.add((i+.5)*.15,(j+.5)*.15,'floor',0);
+ assert.throws(()=>e.dispatchMission(id,'kitchen',rcChecks,2,true));f.set({depth:false});assert.throws(()=>e.dispatchMission(id,'kitchen',rcChecks,1,true));f.set({depth:true});f.step(100);
+ e.dispatchMission(id,'kitchen',rcChecks,1,true);assert.equal(e.run.practice,true);assert.equal(e.run.version,1);
+ for(let i=1;i<=8&&e.run;i++){f.step(400);f.set({pose:{x:i*.1,z:0,yaw:0}});}f.step(100);
+ assert.equal(e.location,'kitchen');assert.equal(e.armed,false);assert.deepEqual(e.state().versions[0].practice.kitchen,{attempts:1,arrivals:1,last:'arrived'});
+});
+test('autonomous sonar commissioning accepts regular fresh reports and measured confirmation, never stale or missing data',()=>{
+ const f=fixture(),e=f.e;e.sonarVerified=false;e.nearSeen=false;f.step(200);assert.ok(e.sonarLive);assert.throws(()=>e.startDrive(id,{...all,sonar:false,clearArea:true},'floor'));e.startDrive(id,{...all,clearArea:true},'floor');assert.ok(e.sonarVerified);e.stop();
+ f.set({usb:false});f.set({usb:true,sonarAge:2000});assert.equal(e.sonarLive,false);assert.throws(()=>e.startDrive(id,{...all,clearArea:true},'floor'));assert.equal(e.armed,false);
+});
+test('map-first planning uses only known clear cells; never moves until explicit autonomous dispatch',()=>{
+ const f=fixture(),e=f.e;f.step(100);
+ assert.throws(()=>e.planOnMap(id,'kitchen',[{x:1,z:0}]),/No known-clear path/);
+ for(let i=-6;i<=18;i++)for(let j=-6;j<=6;j++)e.grid.add((i+.5)*.15,(j+.5)*.15,'floor',0);
+ e.planOnMap(id,'kitchen',[{x:1,z:0},{x:1.65,z:.3}]);assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.ok(e.mapDraft.points.length>3);
+ assert.throws(()=>e.startDrive(id,rcChecks,'rc'),/map plan/);e.saveMapRoute(id);assert.equal(e.selectedVersion,1);assert.ok(e.routes.kitchen.points.length>3);assert.equal(e.armed,false);assert.equal(e.mapDraft,null);
+});
+test('map plan is rejected if depth is lost, a mapped obstacle appears, or the robot moves',()=>{
+ for(const failure of ['depth','obstacle','moved']){
+  const f=fixture(),e=f.e;for(let i=-6;i<=18;i++)for(let j=-6;j<=6;j++)e.grid.add((i+.5)*.15,(j+.5)*.15,'floor',0);
+  e.planOnMap(id,'kitchen',[{x:1,z:0}]);if(failure==='depth')f.set({depth:false});if(failure==='obstacle')e.grid.add(.45,0,'obstacle',0);if(failure==='moved'){f.step(300);f.set({pose:{x:.2,z:0,yaw:0}});}
+  assert.throws(()=>e.saveMapRoute(id));assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.equal(e.routeVersions.length,0);
+ }
 });
 test('RC recording pauses on lost tracking, stale sonar, bumper or USB and never resumes by itself',()=>{
  for(const blocker of [{tracking:false},{sonarAge:999},{bumper:true},{usb:false}]){

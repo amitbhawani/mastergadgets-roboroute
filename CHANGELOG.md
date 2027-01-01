@@ -1,3 +1,9 @@
+# RC18 — 2027-01-01 (Mac only)
+- Import existing RC17 route as V1; retain immutable route versions per tracking session, paired directions, active version preview, version-specific practice results and selection. Backup legacy route format before migration; old coordinate sessions are archived, not replayed.
+- Map-first planning: manual exploration updates live depth grid, then click known-clear destinations with the robot disarmed. Preview and save a version without motor output. Reject unknown/blocked cells, shifted start pose and stale depth.
+- Replace mandatory 20–30 cm / 60 cm sonar placement sequence with regular fresh sonar sample proof and explicit measured response confirmation for autonomous commissioning. Braking, tracking, depth, safety stops, current physical supervision and the same speed/clearance limits remain.
+- The user's RC17 live dashboard confirmed a saved kitchen route, active tracking, floor mode and waiting for fresh depth. RC18 physical practice/playback is not yet verified.
+
 # RC17 — 2027-01-01 (Mac only)
 - Record/resume/save spatial routes in the existing direct RC mode, without repeating near/far sonar commissioning while teaching. Require fresh tracking and sonar; pause and stop if either is lost, and invalidate the map/draft on a position jump.
 - Keep motor output, stop-on-release, bumper, USB, battery and network protection unchanged. Recording does not authorize autonomous drive.
