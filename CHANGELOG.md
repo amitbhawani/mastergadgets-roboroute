@@ -191,3 +191,7 @@ First public source pre-release of Master Gadgets RoboRoute.
 
 Future versions will be maintained in this repository with separate Git tags, release notes, and test evidence.
 
+
+## v2.1.0-pilot.1.3 — matched localization hardware pilot
+
+Persistent natural scene landmarks, measured 3D voxels, independent phone inertial / wheel evidence and bounded stationary relocalization. Complete in-place Mac update carries all modules and preserves map/pairing files. Hardware acceptance pending.

@@ -95,9 +95,10 @@ function render(){
  if(s.markerless&&['insufficient-features','insufficient-map','no-confident-match','ambiguous','waiting-for-depth','map-read-error','match-timeout','checking','candidate-confirmed'].includes(find.status))status.textContent=({'insufficient-features':'Not enough distinct features. Face textured furniture or walls.','insufficient-map':'Saved map is too sparse for a reliable match.','no-confident-match':'Location not yet recognized.','ambiguous':'Similar locations found — no motion authorized.','waiting-for-depth':'Waiting for fresh camera depth.','map-read-error':'Saved map could not be read — no overwrite.','match-timeout':'Match timed out; keep still.','checking':'Checking independent fresh depth observations.','candidate-confirmed':'Location match ready: verify purple robot position before confirming.'})[find.status];
  if(s.markerless&&!s.persistentFrame&&s.visualLocalization?.keyframes){const vis=s.visualLocalization;status.textContent=vis.status==='checking'?'Recognizing familiar camera landmarks…':vis.status==='ambiguous'?'Similar-looking places — waiting for a unique visual match.':vis.status==='no-confident-match'?'Looking for a remembered view ('+vis.keyframes+' saved).':status.textContent;}
  const nav=s.homeNavigation||{},active=nav.active,profile=nav.profile||find.savedProfile;
- $('view3d').hidden=!(s.spatial?.count>0);
+ $('view3d').hidden=!s.markerless;
+ $('view3d').disabled=!(s.spatial?.count>0);
  if(pointPicking||mapEditing||active)view3d=false;
- $('view3d').textContent=view3d?'2D map':'3D view · '+(s.spatial?.count||0).toLocaleString()+' measured points';
+ $('view3d').textContent=view3d?'2D map':s.spatial?.count>0?'3D view · '+s.spatial.count.toLocaleString()+' measured points':'3D view · waiting for measured depth';
  $('map').hidden=view3d;$('spatialView').hidden=!view3d;
  if(view3d)void refreshSpatial();
 

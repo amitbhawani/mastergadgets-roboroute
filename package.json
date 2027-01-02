@@ -1,6 +1,6 @@
 {
   "name": "mastergadgets-roboroute",
-  "version": "2.1.0-pilot.1.2",
+  "version": "2.1.0-pilot.1.3",
   "private": true,
   "type": "module",
   "description": "Map-first navigation research for RTR-520",
