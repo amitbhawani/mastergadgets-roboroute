@@ -1,10 +1,10 @@
-# Map Pilot 1.1 — markerless mapping, supervised hardware qualification
+# Map Pilot 1.2 — continuous markerless mapping, supervised hardware qualification
 
 Use the new Mac ZIP in its own folder with the matched Android APK. This starts a fresh map; previous installations remain untouched. The live planner is experimental and will refuse unknown or stale floor. Do not claim unattended robot-vacuum coverage. See [START-HERE](START-HERE.txt).
 
 # Map-first research branch (not a release)
 
-See [Map-first research and acceptance gates](docs/MAP-FIRST-RESEARCH.md). This pilot does not replace RC26, and new maps no longer require a printed marker. Create a map while stationary using ARCore camera/IMU tracking. On restart, confirm a fresh consistent real-depth match to the saved map before movement. Uncertain matches remain stopped. Physical qualification is pending.
+See [Map-first research and acceptance gates](docs/MAP-FIRST-RESEARCH.md). This pilot does not replace RC26, and new maps no longer require a printed marker. Create a map while stationary using ARCore camera/IMU tracking. On restart, confirm a fresh consistent real-depth match to the saved map before movement. Uncertain matches remain stopped. Physical qualification is pending. Mac Pilot 1.2 keeps the matched Pilot 1.1 Android APK, checkpoints the existing map during manual and autonomous movement, and provides explicit recovery at the exact original start pose.
 
 ## RC26 — Explore & Map / OnePlus 13R
 - Existing RC25 Home marker, V1/V2, pairing and route versions remain in the original Mac data folder. The updater backs up and compares route files before startup.

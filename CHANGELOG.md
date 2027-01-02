@@ -1,3 +1,10 @@
+# Map Pilot 1.2 (Mac-only continuous mapping update)
+
+- Checkpoint aligned measured floor and obstacle evidence while moving and flush the last verified data before a tracking session changes.
+- Keep saved map and pins visible during location recovery. Confirm the exact original map-start pose as a manual markerless recovery option; never rearm on alignment.
+- Use valid regular phone depth frames as a secondary matching source when the dedicated probe is unavailable.
+- Compatibility: Android Map Pilot 1.1 remains installed; update existing Mac folder in place with private backup. Physical autonomous operation remains unqualified.
+
 # Map Pilot 1.1 (v2.1.0-pilot.1.1)
 
 - Markerless local camera/IMU origin, persistent map and destination pins.

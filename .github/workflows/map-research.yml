@@ -1,4 +1,4 @@
-name: Map Pilot 1.1 matched build
+name: RoboRoute map pilot builds
 on:
   push:
     branches: [map-first-navigation]
@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   mac:
+    if: ${{ !contains(github.event.head_commit.message, 'Mac-only mapping update') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -24,6 +25,7 @@ jobs:
           path: dist/RoboRoute-Mac-v2.1-Pilot1.1.zip
           if-no-files-found: error
   android:
+    if: ${{ !contains(github.event.head_commit.message, 'Mac-only mapping update') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -72,3 +74,27 @@ jobs:
           test -s RoboRoute-Mac-v2.1-Pilot1.1.zip
           sha256sum *.apk *.zip > SHA256SUMS.txt
           gh release create v2.1.0-pilot.1.1 RoboRoute-Android-v2.1-Pilot1.1.apk RoboRoute-Mac-v2.1-Pilot1.1.zip SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "RoboRoute 2.1 Map Pilot 1.1 — supervised hardware test" --notes "Experimental map-first paired Mac and Android build for OnePlus 13R. Markerless local map creation and reviewed restart matching, prior installation untouched. Real sensor evidence required; no synthetic data in live mode. Stationary diagnostics, supervised manual steering, bounded mapping and known-clear point navigation. Physical autonomous operation has not been qualified. Use unloaded in an adult-supervised level enclosed test area. Not a production or unattended release."
+  continuous-mapping:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Mac-only mapping update')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: bash scripts/package-continuous-mapping.sh
+      - name: Publish in-place update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          test -s RoboRoute-Mac-Continuous-Mapping-v2.1-Pilot1.2.zip
+          sha256sum RoboRoute-Mac-Continuous-Mapping-v2.1-Pilot1.2.zip > SHA256SUMS.txt
+          gh release create v2.1.0-pilot.1.2 RoboRoute-Mac-Continuous-Mapping-v2.1-Pilot1.2.zip SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "RoboRoute 2.1 Map Pilot 1.2 — continuous mapping update" --notes "Mac-only in-place update for Map Pilot 1.1. Keep Android APK 1.1. The installer backs up and verifies existing data and pairing without replacing it. Continuous checkpointing of verified same-frame depth observations; saved map visible during recovery; original Home recovery requires physical exact-position and heading confirmation. Ordinary fresh depth fallback for map matching. No automatic motion from recovery; supervised hardware validation remains pending."

@@ -32,7 +32,7 @@ test('restart with saved markerless map never creates or aligns from an arbitrar
  assert.equal(e.localMapAction,null);assert.equal(e.mapReady,false);assert.throws(()=>e.confirmLocalMap(id,'create'));assert.throws(()=>e.confirmLocalMap(id,'restore'));assert.equal(e.pose,null);
  assert.deepEqual(store.loadHomeNavigation(LOCAL_FRAME).targets.home,{x:4,z:5});
 });
-test('real matcher consensus restores map with transformed local frame, requires explicit review and fresh clearance',async t=>{
+for(const useRaw of [false,true])test('real matcher consensus restores map from '+(useRaw?'ordinary measured depth':'dedicated probe')+'; requires review and fresh clearance',async t=>{
  const {e,report,store}=make(t);const g=new Grid(.32),scan=[],center={x:1.575,z:1.575,yaw:Math.PI/2};
  for(let i=0;i<44;i++)for(let j=0;j<36;j++){
   const obstacle=i===0||i===43||j===0||j===35||(i>=5&&i<=15&&j===25)||(i===5&&j>=18&&j<=25)||(i>=18&&i<=22&&j>=17&&j<=19)||(i===25&&j>=18&&j<=23)||(i>=6&&i<=10&&j===15);
@@ -40,13 +40,52 @@ test('real matcher consensus restores map with transformed local frame, requires
  }
  store.savePersistent(LOCAL_FRAME,session,{},g,{versions:[],selectedVersion:null},[]);store.saveHomeNavigation(freshProfile({x:1,z:1}),LOCAL_FRAME);
  const local={x:2,z:3,yaw:.1};
- for(let i=0;i<10;i++)report(local,{localizationProbeLive:true});
+ for(let i=0;i<10;i++)report(local,{localizationProbeLive:!useRaw});
  for(let n=1;n<=2;n++){
-  for(let i=0;i<9;i++)report(local,{localizationProbeLive:true});
-  report(local,{localizationProbeLive:true,localizationProbe:{id:n,age:0,local,points:scan}});
+  for(let i=0;i<9;i++)report(local,{localizationProbeLive:!useRaw});
+  const cos=Math.cos(local.yaw),sin=Math.sin(local.yaw),points=scan.map(([x,z,k])=>[local.x+x*cos-z*sin,local.z+x*sin+z*cos,k]);
+  report(local,useRaw?{localizationProbeLive:false,depthId:n,depthAge:0,points}:{localizationProbeLive:true,localizationProbe:{id:n,age:0,local,points:scan}});
   for(let i=0;e.locationFinder.worker&&i<150;i++)await new Promise(r=>setTimeout(r,20));
  }
  assert.equal(e.locationFinder.state(0).status,'candidate-confirmed');assert.equal(e.mapReady,false);assert.equal(e.armed,false);assert.equal(e.localMapAction,'restore');e.confirmLocalMap(id,'restore');
  assert.ok(dist(e.pose,center)<.20);assert.ok(Math.abs(wrap(e.pose.yaw-center.yaw))<.12);assert.equal(e.depthFresh,false);assert.equal(e.homeNav.state(0).localClear,false);assert.deepEqual(e.homeNav.profile.targets.home,{x:1,z:1});
  assert.equal(e.armed,false);
+});
+
+test('same primary map checkpoints continuously and flushes before losing coordinates',t=>{
+ const {e,report,store,sent}=make(t);
+ for(let i=0;i<10;i++)report();
+ e.confirmLocalMap(id,'create');
+ const frames=(z,kind)=>Array.from({length:30},(_,i)=>[2+i*.15,z,kind]);
+ report(undefined,{},600);report(undefined,{depthId:1,depthAge:0,points:frames(4,'floor')},500);
+ const first=store.loadPersistent(LOCAL_FRAME,session,0);
+ assert.ok(first.grid.cells.size>10);
+ report(undefined,{},600);report(undefined,{depthId:2,depthAge:0,points:frames(5,'obstacle')},500);
+ const updated=store.loadPersistent(LOCAL_FRAME,session,0);
+ assert.ok(updated.grid.cells.size>first.grid.cells.size);
+ assert.ok([...updated.grid.cells.values()].some(c=>c.kind==='obstacle'));
+ report(undefined,{depthId:3,depthAge:0,points:frames(6,'floor')});
+ e.invalidateMap('Anchor lost');
+ const flushed=store.loadPersistent(LOCAL_FRAME,session,0);
+ assert.ok(flushed.grid.cells.size>updated.grid.cells.size);
+ assert.ok(sent.every(c=>!c.l&&!c.r));
+});
+test('explicit original-home recovery works without depth match and retains saved map but not clearance',t=>{
+ const {e,report,store,sent}=make(t);
+ const g=new Grid(.32);g.add(1,1,'obstacle',0);g.add(2,2,'floor',0);
+ store.savePersistent(LOCAL_FRAME,session,{},g,{versions:[],selectedVersion:null},[]);
+ store.saveHomeNavigation(freshProfile({x:0,z:0}),LOCAL_FRAME);
+ assert.throws(()=>e.recoverAtOriginalHome(id,true));
+ const raw={x:9,z:-4,yaw:.8};
+ for(let i=0;i<10;i++)report(raw,{depthState:'waiting-fresh-depth'});
+ assert.equal(e.localHomeRecoveryReady,true);
+ assert.equal(e.localMapAction,null);
+ assert.equal(e.locationFinder.state(0).savedStats.observedCells,2);
+ assert.throws(()=>e.recoverAtOriginalHome(id,false));
+ e.recoverAtOriginalHome(id,true);
+ assert.equal(e.mapReady,true);assert.ok(dist(e.pose,{x:0,z:0})<1e-7);
+ assert.equal(e.depthFresh,false);assert.equal(e.homeNav.state(0).localClear,false);
+ assert.equal(e.mergedHomeGrid().cells.size,2);
+ assert.ok(e.historyGrid.cells.size===2);
+ assert.ok(sent.every(c=>!c.l&&!c.r));
 });
