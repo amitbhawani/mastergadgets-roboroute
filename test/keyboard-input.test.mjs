@@ -86,3 +86,17 @@ test('closing or hiding confirmation sends no action',async()=>{
  void h.els.confirmMap.onclick();h.els.confirmDialog.close('cancel');await h.flush();assert.equal(h.requests.length,0);
  void h.els.confirmMap.onclick();h.doc.hidden=true;h.listeners.visibilitychange();await h.flush();assert.equal(h.requests.length,0);
 });
+test('camera model is viewable while Return Home remains disabled with unknown floor',async()=>{
+ const {RobotEngine}=await import('../engine.mjs');
+ const {context,doc,els}=harness(),engine=new RobotEngine({send:()=>{},now:()=>0});
+ const fake=()=>{};
+ const g=new Proxy({},{get:()=>fake});
+ const setup=v=>Object.assign(v,{width:700,height:430,append:fake,removeAttribute:fake,getContext:()=>g,setAttribute:fake,replaceChildren:fake,classList:{toggle:fake,add:fake,remove:fake}});
+ const get=doc.getElementById;doc.getElementById=id=>setup(get(id));
+ doc.createElement=()=>setup({});context.performance={now:()=>0};
+ context.input={...engine.state(true),connected:true,phone:{usb:true,board:'RTR_520',parts:[]},markerless:true,mapReady:true,tracking:true,pose:{x:2,z:1,yaw:0},scene:{revision:1,count:8},homeNavigation:{profile:{origin:{x:0,z:0},targets:{home:{x:0,z:0}},radius:5},ready:false,localClear:false}};
+ vm.runInContext('s=input;sceneRevision=1;scenePoints=[[1,0,1,65535],[1,1,1,0]];render()',context);
+ assert.equal(els.mapHome.disabled,true);assert.equal(els.floorState.textContent,'No live depth');
+ els.view3d.onclick();assert.equal(els.spatialView.hidden,false);assert.equal(els.map.hidden,true);
+ els.view3d.onclick();assert.equal(els.map.hidden,false);
+});

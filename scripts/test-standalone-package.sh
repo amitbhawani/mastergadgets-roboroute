@@ -25,6 +25,8 @@ const s=await (await fetch(base+'/api/state',{headers:{Cookie:cookie}})).json();
 assert.equal(s.live,true);assert.equal(s.connected,false);assert.equal(s.armed,false);
 assert.ok(s.spatial&&s.visualLocalization&&s.fusion);
 assert.equal((await fetch(base+'/api/spatial',{headers:{Cookie:cookie}})).status,200);
+assert.equal((await fetch(base+'/api/room')).status,401);
+assert.equal((await fetch(base+'/api/room',{headers:{Cookie:cookie}})).status,200);
 JS
 }
 MG_PORT=18082 MG_PIN=123 bash "$work/first/$app/Start-Live-Robot.command" >"$work/server1.log" 2>&1 &

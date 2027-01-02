@@ -130,3 +130,18 @@ test('carried while parked: quarantine displaced pose before learning or updatin
  assert.deepEqual(store.loadPersistent(LOCAL_FRAME,e.session,0).grid.display(),old);
  assert.ok(sent.every(c=>!c.l&&!c.r));
 });
+test('multi-view RGB room projection survives restart and cannot create a single drivable cell',t=>{
+ const {e,report,session,store}=engine(t);
+ for(let i=0;i<10;i++)report(pose);e.confirmLocalMap('a'.repeat(32),'create');
+ const scan=id=>({sceneId:id,sceneAge:0,sceneCm:Array.from({length:48},(_,i)=>[100+i*5,50+(i%4)*10,70,0xbadcfe])});
+ report(pose,scan(1));report(pose,scan(2),500);assert.equal(e.roomScene.state().count,0);
+ const p={...pose,x:pose.x+.10};
+ report(p,scan(2),500);report(p,{...scan(3),sceneAge:400},500);assert.equal(e.roomScene.state().count,0);
+ report(p,scan(4),500);const points=e.roomScene.points();assert.ok(points.length>12);
+ assert.equal(points[0][3],0xbadcfe);assert.equal(e.grid.cells.size,0);
+ assert.equal(e.homeNav.ready,false);assert.equal(e.spatialModel.state().count,0);
+ e.stop('Save session',false);session('4'.repeat(32));report(p,scan(5));
+ assert.deepEqual(e.roomScene.points(),points);
+ const other=new RobotEngine({store,now:()=>10,send:()=>{}});assert.deepEqual(other.roomScene.points(),points);
+ assert.equal(other.grid.cells.size,0);
+});

@@ -1,7 +1,7 @@
 import {validLap} from './drive-journal.mjs';
 import {dist,wrap,finite,POSE_TTL,SONAR_TTL} from './navigation.mjs';
 import {HOME_FRAME} from './route-store.mjs';
-import {SURVEY_RADII,FORWARD_CLEAR,PIVOT_CLEAR,validPoint,clearAt,validateProfile,freshProfile,inBoundary,liveClear,liveSegment,cellKey,planPoint,planFrontier,nextLiveTarget,sonarRisk,mapStats} from './map-first.mjs';
+import {coverage,SURVEY_RADII,FORWARD_CLEAR,PIVOT_CLEAR,validPoint,clearAt,validateProfile,freshProfile,inBoundary,liveClear,liveSegment,cellKey,planPoint,planFrontier,nextLiveTarget,sonarRisk,mapStats} from './map-first.mjs';
 const check=(v,m)=>{if(!v)throw Error(m);},zero=()=>({l:0,r:0}),motion=c=>c.l!==0||c.r!==0;
 export class HomeNavigation{
  constructor(e){this.e=e;this.profile=null;this.active=null;this.preview=null;this.last=null;this.risk=new Map();this.lastSonar=null;this.stats=null;this.statsAt=-Infinity;}
@@ -96,7 +96,19 @@ export class HomeNavigation{
    // Allow stationary sensing to update; never issue motion in same tick as planning.
    return;
   }
-  const target=nextLiveTarget(e.grid,p,a.kind==='lap'?a.path.slice(a.cursor+1,a.cursor+3):a.path?.slice(a.cursor),this.profile,risk,t);
+  let target=nextLiveTarget(e.grid,p,a.kind==='lap'?a.path.slice(a.cursor+1,a.cursor+3):a.path?.slice(a.cursor),this.profile,risk,t);
+  // A grid route to a pin can oscillate around cell centres. For a
+  // straight final approach, aim along the actual bearing to the pin.
+  // Keep the full planned and fresh swept corridors, including the margins.
+  if(target&&a.kind==='point'&&a.goal&&dist(p,a.goal)<=1.2){
+   const length=dist(p,a.goal),u=Math.min(length,.40)/length;
+   const direct={x:p.x+(a.goal.x-p.x)*u,z:p.z+(a.goal.z-p.z)*u};
+   if(remaining.length&&remaining.every(q=>{
+    const along=((q.x-p.x)*(a.goal.x-p.x)+(q.z-p.z)*(a.goal.z-p.z))/(length*length);
+    const r=Math.max(0,Math.min(1,along));
+    return dist(q,{x:p.x+r*(a.goal.x-p.x),z:p.z+r*(a.goal.z-p.z)})<=.16;
+   })&&liveSegment(e.grid,p,direct,this.profile,risk,t))target=direct;
+  }
   const angle=target?wrap(Math.atan2(target.z-p.z,target.x-p.x)-p.yaw):0,turning=!!target&&Math.abs(angle)>.20;
   const ahead={x:p.x+Math.cos(p.yaw)*.20,z:p.z+Math.sin(p.yaw)*.20};
   const permitted=target&&liveClear(e.grid,p,this.profile,risk,t)&&(turning?e.phone.sonar>=PIVOT_CLEAR:e.phone.sonar>=FORWARD_CLEAR&&liveSegment(e.grid,p,ahead,this.profile,risk,t));
@@ -116,5 +128,5 @@ export class HomeNavigation{
   const power=tooFast?0:Math.min(cap,a.power||.30);e.cmd={l:direction.l*power,r:direction.r*power};
   e.status=(a.kind==='lap'?'Repeating lap · '+a.cursor+' / '+(a.path.length-1):a.kind==='survey'?'Surveying · '+a.meters.toFixed(1)+' m · '+a.steps+' frontiers':'Navigating to '+(a.name==='home'?'living room':a.name==='kitchen'?'kitchen':'selected point')+' · '+dist(p,a.goal).toFixed(1)+' m remaining')+(a.replans?' · path updated':'');e.transmit();
  }
- state(t){const e=this.e;if(this.profile&&t-this.statsAt>1000){this.stats=mapStats(e.mergedHomeGrid(),this.profile);this.statsAt=t;}const a=this.active;return {profile:this.profile,lapReady:this.lapReady,ready:this.ready,localClear:!!(this.profile&&e.tracking&&liveClear(e.grid,e.pose,this.profile,this.riskSet(t),t)),preview:this.preview,last:this.last,stats:this.stats,risk:[...this.riskSet(t)].map(k=>k.split(',').map(Number)),active:a?{kind:a.kind,meters:a.meters,steps:a.steps,replans:a.replans,frontiers:a.frontiers,goal:a.goal}:null};}
+ state(t){const e=this.e;if(this.profile&&t-this.statsAt>1000){this.stats=mapStats(e.mergedHomeGrid(),this.profile);this.statsAt=t;}const a=this.active;return {coverage:this.profile&&e.tracking?coverage(e.grid,e.pose,this.profile,this.riskSet(t),t):null,profile:this.profile,lapReady:this.lapReady,ready:this.ready,localClear:!!(this.profile&&e.tracking&&liveClear(e.grid,e.pose,this.profile,this.riskSet(t),t)),preview:this.preview,last:this.last,stats:this.stats,risk:[...this.riskSet(t)].map(k=>k.split(',').map(Number)),active:a?{kind:a.kind,meters:a.meters,steps:a.steps,replans:a.replans,frontiers:a.frontiers,goal:a.goal}:null};}
 }

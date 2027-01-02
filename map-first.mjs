@@ -9,7 +9,7 @@ export const cellKey=p=>key(...ij(p));
 export function validateProfile(p){return p?.format===1&&SURVEY_RADII.includes(p.radius)&&validPoint(p.origin)&&p.targets&&typeof p.targets==='object'&&!Array.isArray(p.targets)&&['home','kitchen'].every(k=>p.targets[k]==null||validPoint(p.targets[k]));}
 export function freshProfile(origin,radius=5){return {format:1,radius,origin:{x:origin.x,z:origin.z},targets:{home:{x:origin.x,z:origin.z},kitchen:null}};}
 export function inBoundary(p,profile,margin=0){return validPoint(p)&&dist(p,profile.origin)+margin<=profile.radius;}
-export function clearAt(grid,p,profile,risk,now=null){
+export function clearAt(grid,p,profile,risk,now=null,report=null){
  // Measure using actual cell edges, not just their centres: conservative
  // footprint inflation includes uncertainty at the boundary of grid cells.
  if(profile&&!inBoundary(p,profile,grid.radius+.10))return false;
@@ -18,9 +18,21 @@ export function clearAt(grid,p,profile,risk,now=null){
   const dx=Math.max(a*CELL-p.x,0,p.x-(a+1)*CELL),dz=Math.max(b*CELL-p.z,0,p.z-(b+1)*CELL);
   if(Math.hypot(dx,dz)>grid.radius+.055)continue;
   const k=key(a,b),v=grid.cells.get(k);
-  if(v?.kind!=='floor'||risk?.has(k)||now!==null&&(!Number.isFinite(v.at)||now-v.at>5000||v.at>now))return false;
+  const unsafe=v?.kind!=='floor'||risk?.has(k)||now!==null&&(!Number.isFinite(v.at)||now-v.at>5000||v.at>now);
+  if(report){
+   report.total++;
+   if(!unsafe)report.clear++;
+   else if(v?.kind==='obstacle'||risk?.has(k))report.blocked++;
+   else if(v?.kind==='floor')report.stale++;
+   else report.unseen++;
+  }else if(unsafe)return false;
  }
- return true;
+ return !report||report.total>0&&report.total===report.clear;
+}
+export function coverage(grid,p,profile,risk,now){
+ const r={total:0,clear:0,blocked:0,unseen:0,stale:0};
+ r.verified=clearAt(grid,p,profile,risk,now,r);
+ return r;
 }
 export function liveClear(grid,p,profile,risk,now){return clearAt(grid,p,profile,risk,now);}
 export function liveSegment(grid,a,b,profile,risk,now){const n=Math.max(1,Math.ceil(dist(a,b)/.045));for(let i=0;i<=n;i++){const t=i/n;if(!liveClear(grid,{x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t},profile,risk,now))return false;}return true;}

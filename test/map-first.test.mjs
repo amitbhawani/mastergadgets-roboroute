@@ -82,3 +82,13 @@ test('point mission does not blindly traverse unknown or a fully blocked corrido
  for(let i=0;i<100&&e.homeNav.active;i++){const pts=observed(5).map(q=>q[0]>.7&&q[0]<1.1?[q[0],q[1],'obstacle']:q);report({points:pts},true);}
  assert.equal(e.armed,false);assert.equal(sent.at(-1).l,0);assert.doesNotMatch(e.status,/Destination reached/);
 });
+test('dashboard counts the exact floor cells checked by the motion gate',async()=>{
+ const {coverage}=await import('../map-first.mjs');
+ const grid=new Grid(.32),profile=freshProfile(origin);
+ for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++)grid.add(i*CELL+.075,j*CELL+.075,'floor',600);
+ for(const now of [600,5700])for(const risk of [new Set(),new Set(['0,0'])]){
+  const r=coverage(grid,origin,profile,risk,now);
+  assert.equal(r.total,r.clear+r.blocked+r.unseen+r.stale);
+  assert.equal(r.verified,liveClear(grid,origin,profile,risk,now));assert.equal(r.verified,now===600&&!risk.size);
+ }
+});

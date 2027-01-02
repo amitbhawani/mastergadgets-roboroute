@@ -61,6 +61,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(!auth(req)){send(res,401,{error:'Enter access code'});return;}
   if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
+  if(req.method==='GET'&&u.pathname==='/api/room'){send(res,200,{revision:engine.roomScene.revision,points:engine.markerless?engine.roomScene.points():[]});return;}
   if(req.method==='GET'&&u.pathname==='/api/spatial'){send(res,200,{revision:engine.spatialModel.revision,points:engine.spatialModel.points()});return;}
   if(req.method==='GET'&&u.pathname==='/api/camera'){if(!frame||Date.now()-frameAt>2000){res.writeHead(404);res.end();return;}res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(frame);return;}
   if(req.method==='POST'&&u.pathname==='/api/action'){const {action,id,...v}=await read(req);dispatch(action,id,v);send(res,200,{ok:true});return;}

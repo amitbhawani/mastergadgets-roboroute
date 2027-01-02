@@ -1,5 +1,6 @@
 'use strict';
 const $=x=>document.getElementById(x),id=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+let sceneRevision=-1,scenePoints=[],sceneBusy=false,sceneAt=-Infinity;
 let view3d=false,spatialRevision=-1,spatialPoints=[],spatialBusy=false,spatialAngle=.65;
 let librarySignature='',mapEditing=false,mapTransform=null,mapBusy=false,pointPicking=false;
 let s=null,map=[],mapV=-1,seq=Date.now()*1000,timer=null,desired=null,pending=false,busy=false,claimBusy=false,gen=0,toast=null,polling=false,camSeq=null,previewOn=true,obstacle=false,rcConfirmed=false,verifiedClearance=100;
@@ -99,11 +100,29 @@ function render(){
  if(s.markerless&&!s.persistentFrame&&s.visualLocalization?.keyframes){const vis=s.visualLocalization;status.textContent=vis.status==='checking'?'Recognizing familiar camera landmarks…':vis.status==='ambiguous'?'Similar-looking places — waiting for a unique visual match.':vis.status==='no-confident-match'?'Looking for a remembered view ('+vis.keyframes+' saved).':status.textContent;}
  const nav=s.homeNavigation||{},active=nav.active,profile=nav.profile||find.savedProfile;
  $('view3d').hidden=!s.markerless;
- $('view3d').disabled=!(s.spatial?.count>0);
+ const scene=s.scene, colored=scene?.count>0, coverage=nav.coverage;
+ $('readiness').hidden=!s.markerless;
+ if(s.markerless){
+  const atHome=profile?.targets?.home&&s.pose&&Math.hypot(profile.targets.home.x-s.pose.x,profile.targets.home.z-s.pose.z)<.16;
+  $('placeState').textContent=!s.connected?'Offline':!s.mapReady?s.localMapAction==='create'?'Choose Home':'Finding location':!s.tracking?'Tracking lost':atHome?'At Home':'Located';
+  $('sceneState').textContent=scene?.storageError?'Storage problem':scene?.limit?'Storage limit':colored?scene.count.toLocaleString()+' colour points':scene?.frames?'Matching views':s.spatial?.count?'Measured points':'Waiting for depth';
+  $('floorState').textContent=!s.tracking?'No position':!s.depthFresh?'No live depth':!coverage?.total?'Outside map':coverage.verified?'Clear':coverage.blocked?'Obstacle nearby':coverage.clear+' of '+coverage.total+' cells clear';
+  $('returnState').textContent=active?'Journey active':!s.connected?'Offline':s.locked?'Stopped':!profile?.targets.home?'Set Home':!s.mapReady||!s.tracking?'Need position':atHome?'At Home':!coverage?.verified||!s.depthFresh?'Need clear floor':!nav.ready?'Waiting':'Check route';
+  $('floorState').dataset.ok=String(!!s.depthFresh&&!!coverage?.verified);
+  $('placeState').dataset.ok=String(!!s.tracking&&!!s.mapReady);
+  if(colored&&sceneRevision!==scene.revision&&!sceneBusy&&performance.now()-sceneAt>2000&&!s.armed)void loadScene();
+  if(!colored) {scenePoints=[];sceneRevision=-1;}
+ }
+ $('view3d').disabled=!(s.spatial?.count>0||colored);
+ if($('view3d').disabled)view3d=false;
  if(pointPicking||mapEditing||active)view3d=false;
- $('view3d').textContent=view3d?'2D map':s.spatial?.count>0?'3D view · '+s.spatial.count.toLocaleString()+' measured points':'3D view · '+(s.spatial?.status||'waiting for measured depth');
+ $('view3d').textContent=view3d?'2D map':'3D room';
+ $('view3d').setAttribute('aria-pressed',String(view3d));
+ $('view3d').hidden=!s.markerless||$('view3d').disabled;
+ $('view3d').disabled=!!active||s.armed;
+ if(s.armed)view3d=false;
  $('map').hidden=view3d;$('spatialView').hidden=!view3d;
- if(view3d)void refreshSpatial();
+ if(view3d&&(spatialRevision!==s.spatial?.revision||!spatialPoints.length)&&!scenePoints.length)void refreshSpatial();
 
  const canMap=mapReady&&available&&idle&&s.tracking&&!s.bench&&!held.size&&!s.cmd.l&&!s.cmd.r&&(!s.armed||s.rcManual&&o)&&!mapEditing&&!s.mapDraft;
  $('surveyRadius').disabled=!(canMap&&profile&&!active);if(profile&&document.activeElement!==$('surveyRadius'))$('surveyRadius').value=String(profile.radius);
@@ -127,6 +146,10 @@ function render(){
  $('mapHomeInfo').textContent=profile?.targets.home?'Saved Home pin · plan from current position':'Create or restore Home map first';
  $('pointInfo').textContent=pointPicking?'Click observed floor to preview a route. No movement until you confirm Go.':nav.preview?'Green path is a plan; live clearance is checked as the robot moves.':!profile?'Create or restore the Home map first.':!s.phone?.mapNavigationSupported?'Matched Pilot phone build required.':!nav.localClear?(s.mapReady?'Continuous mapping is on. Use Drive & map to reveal nearby floor; Continue scan unlocks with verified clearance.':'Saved map stays intact while locating the robot.'):nav.last?.reason||'Choose a destination or scan more floor.';
  $('navInfo').textContent=active?s.status:'No manual route required. Select a map pin to navigate.';
+ if(s.markerless&&!pointPicking&&!nav.preview&&!active&&s.tracking&&profile&&!nav.localClear){
+  $('pointInfo').textContent=coverage?.blocked?'An obstacle is close to the robot.':coverage?.total&&s.depthFresh?'The camera has not verified all the floor around the wheels. Return Home is paused.':'Waiting for measured floor. The coloured room view alone cannot guide driving.';
+ }
+ if(s.markerless&&view3d)$('mapNote').textContent='Drag to rotate. Colour shows estimated surfaces. Drive planning uses measured floor only.';
  if(active||!canMap)pointPicking=false;
  $('map').classList.toggle('planning',mapEditing||pointPicking);
  draw();
@@ -151,8 +174,17 @@ function renderLibrary(){
  }
 }
 function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cell=s.cell;
- ctx.fillStyle='#101e28';ctx.fillRect(0,0,w,h);let pts=map.map(a=>({x:(a[0]+.5)*cell,z:(a[1]+.5)*cell}));for(const seg of s.journal?.segments||[])pts.push(...seg);for(const r of Object.values(s.routes))if(r)pts.push(...r.points);if(s.record)pts.push(...s.record.points);if(s.pausedRecord)pts.push(...s.pausedRecord.points);if(s.mapDraft)pts.push(...s.mapDraft.points);if(s.pose||s.lastKnownPose)pts.push(s.pose||s.lastKnownPose);const nav=s.homeNavigation||{},profile=nav.profile||s.locationFinder?.savedProfile;if(profile){pts.push(profile.origin);for(const p of Object.values(profile.targets))if(p)pts.push(p);}if(!pts.length){mapTransform=null;ctx.fillStyle='#a9bdcc';ctx.font='18px system-ui';ctx.textAlign='center';ctx.fillText('Waiting for spatial data',w/2,h/2);return;}
+ ctx.fillStyle='#0d1923';ctx.fillRect(0,0,w,h);
+ for(let x=0;x<w;x+=21)for(let y=0;y<h;y+=21){ctx.fillStyle='#203340';ctx.fillRect(x,y,1.2,1.2);}
+ let pts=map.map(a=>({x:(a[0]+.5)*cell,z:(a[1]+.5)*cell}));if(s.markerless&&!pointPicking&&!mapEditing&&scenePoints.length){
+  for(const [x,y,z] of scenePoints)if(y>.15&&y<2.2)pts.push({x,z});
+ }
+ for(const seg of s.journal?.segments||[])pts.push(...seg);for(const r of Object.values(s.routes))if(r)pts.push(...r.points);if(s.record)pts.push(...s.record.points);if(s.pausedRecord)pts.push(...s.pausedRecord.points);if(s.mapDraft)pts.push(...s.mapDraft.points);if(s.pose||s.lastKnownPose)pts.push(s.pose||s.lastKnownPose);const nav=s.homeNavigation||{},profile=nav.profile||s.locationFinder?.savedProfile;if(profile){pts.push(profile.origin);for(const p of Object.values(profile.targets))if(p)pts.push(p);}if(!pts.length){mapTransform=null;ctx.fillStyle='#a9bdcc';ctx.font='18px system-ui';ctx.textAlign='center';ctx.fillText('Waiting for spatial data',w/2,h/2);return;}
  const minX=Math.min(...pts.map(p=>p.x))-.4,maxX=Math.max(...pts.map(p=>p.x))+.4,minZ=Math.min(...pts.map(p=>p.z))-.4,maxZ=Math.max(...pts.map(p=>p.z))+.4,k=Math.min(w/(maxX-minX),h/(maxZ-minZ)),tx=x=>(x-(minX+maxX)/2)*k+w/2,tz=z=>(z-(minZ+maxZ)/2)*k+h/2;mapTransform={w,h,k,x:(minX+maxX)/2,z:(minZ+maxZ)/2};
+ if(s.markerless&&!pointPicking&&!mapEditing&&scenePoints.length){
+  ctx.fillStyle='#8d9da858';const size=Math.max(1,k*.07);
+  for(const [x,y,z] of scenePoints)if(y>.15&&y<2.2)ctx.fillRect(tx(x)-size/2,tz(z)-size/2,size,size);
+ }
  for(const [i,j,b] of map){ctx.fillStyle=b===2?'#263744':b===1?'#e97757':'#36566b';ctx.fillRect(tx(i*cell),tz(j*cell),cell*k+.3,cell*k+.3);}
  if(profile){ctx.save();ctx.strokeStyle='#668eaa';ctx.setLineDash([7,5]);ctx.beginPath();ctx.arc(tx(profile.origin.x),tz(profile.origin.z),profile.radius*k,0,2*Math.PI);ctx.stroke();ctx.restore();}
  for(const [i,j] of nav.risk||[]){ctx.fillStyle='#e9a04d70';ctx.fillRect(tx(i*cell),tz(j*cell),cell*k+.3,cell*k+.3);}
@@ -299,22 +331,27 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();e
 window.addEventListener('pagehide',suspend);window.addEventListener('blur',()=>cancel());
 (async()=>{await poll();if(s&&!s.owner&&!document.hidden)await action('claim');setInterval(poll,350);setInterval(async()=>{if(!claimBusy&&own()&&!document.hidden){claimBusy=true;await action('heartbeat',{},true);claimBusy=false;}},250);})();
 
+async function loadScene(){
+ sceneBusy=true;sceneAt=performance.now();
+ try{const r=await req('/api/room');if(s?.markerless&&s.scene?.count){scenePoints=r.points;sceneRevision=r.revision;if(view3d)drawSpatial();}}
+ catch(e){error(e);}finally{sceneBusy=false;}
+}
 async function refreshSpatial(){
  if(!view3d||spatialBusy)return;
- if(spatialRevision!==s.spatial?.revision){spatialBusy=true;try{const res=await req('/api/spatial');spatialRevision=res.revision;spatialPoints=res.points;}catch(e){error(e);}finally{spatialBusy=false;}}
+ if(!scenePoints.length&&spatialRevision!==s.spatial?.revision){spatialBusy=true;try{const res=await req('/api/spatial');spatialRevision=res.revision;spatialPoints=res.points;}catch(e){error(e);}finally{spatialBusy=false;}}
  drawSpatial();
 }
 function drawSpatial(){
- const c=$('spatialView'),g=c.getContext('2d'),w=c.width,h=c.height;g.fillStyle='#101e28';g.fillRect(0,0,w,h);if(!spatialPoints.length)return;
- const p=spatialPoints,angle=spatialAngle,cs=Math.cos(angle),sn=Math.sin(angle);
+ const c=$('spatialView'),g=c.getContext('2d'),w=c.width,h=c.height;g.fillStyle='#101e28';g.fillRect(0,0,w,h);if(!spatialPoints.length&&!scenePoints.length)return;
+ const p=scenePoints.length?scenePoints:spatialPoints,angle=spatialAngle,cs=Math.cos(angle),sn=Math.sin(angle);
  const transform=([x,y,z])=>[cs*x-sn*z,.48*(sn*x+cs*z)-y,.88*(sn*x+cs*z)+.36*y];
- const q=p.map(v=>({p:transform(v),h:v[1]})).sort((a,b)=>b.p[2]-a.p[2]);
+ const q=p.map(v=>({p:transform(v),h:v[1],rgb:v[3]})).sort((a,b)=>b.p[2]-a.p[2]);
  let a=Infinity,b=Infinity,d=-Infinity,e=-Infinity;for(const {p:[x,y]} of q){a=Math.min(a,x);b=Math.min(b,y);d=Math.max(d,x);e=Math.max(e,y);}
  const k=Math.min((w-48)/Math.max(.4,d-a),(h-65)/Math.max(.4,e-b)),X=x=>w/2+(x-(a+d)/2)*k,Y=y=>h/2+(y-(b+e)/2)*k;
- for(const {p:[x,y],h:height} of q){g.fillStyle=height<.06?'#658695':height<.45?'#f5b87c':height<1.2?'#83c6ba':'#7fa3d7';g.globalAlpha=.78;g.fillRect(X(x)-1.5,Y(y)-1.5,3,3);}
- g.globalAlpha=1;g.font='13px system-ui';g.fillStyle='#c5d5df';g.fillText('Measured surfaces only · drag to rotate',14,21);
+ for(const {p:[x,y],h:height,rgb} of q){g.fillStyle=rgb!==undefined?'#'+rgb.toString(16).padStart(6,'0'):height<.06?'#658695':height<.45?'#f5b87c':height<1.2?'#83c6ba':'#7fa3d7';g.globalAlpha=.92;const size=Math.max(3,Math.min(9,k*.074));g.fillRect(X(x)-size/2,Y(y)-size/2,size,size);}
+ g.globalAlpha=1;g.font='13px system-ui';g.fillStyle='#c5d5df';g.fillText(scenePoints.length?'Estimated colour model · drag to rotate':'Measured points · drag to rotate',14,21);
 }
-$('view3d').onclick=()=>{view3d=!view3d;render();};
+$('view3d').onclick=()=>{view3d=!view3d;render();if(view3d)drawSpatial();};
 let spaceDrag=null;
 $('spatialView').addEventListener('pointerdown',e=>{spaceDrag=e.clientX;$('spatialView').setPointerCapture(e.pointerId);});
 $('spatialView').addEventListener('pointermove',e=>{if(spaceDrag===null)return;spatialAngle+=(e.clientX-spaceDrag)*.012;spaceDrag=e.clientX;drawSpatial();});

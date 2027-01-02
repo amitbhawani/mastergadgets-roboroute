@@ -72,3 +72,33 @@ test('direct mapping loss zeroes output, disarms, releases the stale frame and r
  assert.equal(e.journal.last.gaps,1);assert.equal(e.journal.saved,null);
  assert.ok(e.store.hasPersistent(LOCAL_FRAME));assert.equal(cmd().mode,'disarmed');
 });
+test('markerless return along recent measured camera corridor',t=>{
+ const {e,report,cmd}=setup(t,'camera');
+ const w=new SensorWorld();const p={...home};
+ function read(){report({...p},{sonar:w.sonar(p),points:w.depth(p)});}
+ for(let i=0;i<40;i++){p.x-=.05;read();}
+ for(let i=0;i<28;i++){p.x+=.05;read();}
+ for(let i=0;i<7;i++)read();
+ e.finishManual(id);
+ const before=dist(p,home);
+ e.homeNav.begin(id,'point',checks,'home');
+ for(let i=0;i<400&&e.homeNav.active;i++){
+  const c=cmd();p.yaw=wrap(p.yaw+(c.l-c.r)*.035);const d=(c.l+c.r)*.0125;
+  p.x+=Math.cos(p.yaw)*d;p.z+=Math.sin(p.yaw)*d;
+  read();
+ }
+ assert.match(e.status,/Destination reached/);assert.ok(before>.55);assert.ok(dist(p,home)<.16);assert.equal(cmd().l,0);assert.equal(cmd().r,0);
+});
+test('live floor expires when parked and blocking Home cannot press on with old points',t=>{
+ const {e,report,cmd}=setup(t,'camera');
+ const p={...home};
+ for(let i=0;i<40;i++){p.x-=.05;report({...p});}
+ for(let i=0;i<28;i++){p.x+=.05;report({...p});}
+ for(let i=0;i<7;i++)report({...p});
+ e.finishManual(id);
+ assert.ok(e.homeNav.state(e.now()).coverage.verified);
+ for(let i=0;i<60;i++)report({...p});
+ assert.ok(e.homeNav.state(e.now()).coverage.stale>0);
+ assert.throws(()=>e.homeNav.begin(id,'point',checks,'home'),/footprint/);
+ assert.equal(cmd().l,0);assert.equal(cmd().r,0);
+});
