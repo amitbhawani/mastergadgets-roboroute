@@ -12,6 +12,8 @@ import com.google.ar.core.exceptions.NotYetAvailableException;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 import org.json.*;
@@ -31,8 +33,9 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private boolean depthEnabled;
  private final FloorStability floorStability=new FloorStability();
  private boolean floorRecheck=false;
+ private final RawFloorEvidence rawFloorEvidence=new RawFloorEvidence();
  SpatialCamera(RobotLink robot,Preview preview){this.robot=robot;this.preview=preview;}
- void configure(Session s,double height,boolean persistent){landmark.reset();persistentMode=persistent;if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
+ void configure(Session s,double height,boolean persistent){landmark.reset();persistentMode=persistent;if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();robot.floorSource("waiting");depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
  @Override public void onSurfaceCreated(GL10 gl,EGLConfig config){int[] t=new int[1];GLES20.glGenTextures(1,t,0);texture=t[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}
  @Override public void onSurfaceChanged(GL10 gl,int width,int height){GLES20.glViewport(0,0,width,height);}
  @Override public void onDrawFrame(GL10 gl){
@@ -77,14 +80,14 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
      Float py=replacement==null?null:worldToOrigin.compose(replacement.getCenterPose()).ty();
      robot.depthUnavailable(replacement==null?"floor-not-recognized":"floor-recovering");
      if(py!=null&&floorStability.observe(replacement,py,p.tx(),p.ty(),p.tz(),t,robot.floorRecoveryStationary())){
-      floorPlane=replacement;floorY=py;floorRecheck=false;floorStability.reset();lastDepthAt=0;robot.depthCounts(0,0);
-     }else if(py==null)floorStability.reset();
+      floorPlane=replacement;floorY=py;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();robot.floorSource("tracked-plane");lastDepthAt=0;robot.depthCounts(0,0);
+     }else if(py==null){floorStability.reset();updateDepth(s,f,c,p,worldToOrigin,t,true);}
      return;
     }
     floorStability.reset();
     // Raw depth is only new on some camera frames. Poll each distinct frame;
     // skipping 180 ms before acquisition could miss the exact new-depth frame.
-    updateDepth(s,f,c,p,worldToOrigin,t);
+    updateDepth(s,f,c,p,worldToOrigin,t,false);
    }finally{previewFrame(f,t);}
   }catch(Exception e){robot.trackingLost("camera-exception");}
  }
@@ -98,16 +101,15 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  }
  // Called only on the GL thread after the operator confirms actual floor
  // and camera measurement. Recheck does not reset the AR session/image anchor.
- void recheckFloor(double height){mountHeight=height;floorRecheck=true;floorStability.reset();robot.depthUnavailable("floor-recovering");}
+ void recheckFloor(double height){mountHeight=height;floorRecheck=true;floorStability.reset();rawFloorEvidence.reset();robot.floorSource("waiting");robot.depthUnavailable("floor-recovering");}
  private static Plane trackedParent(Plane p){if(p==null)return null;while(p.getSubsumedBy()!=null)p=p.getSubsumedBy();return p.getTrackingState()==TrackingState.TRACKING?p:null;}
  private boolean floorMatches(Plane plane,Pose pose,Pose worldToOrigin){return plane!=null&&plane.getTrackingState()==TrackingState.TRACKING&&plane.getType()==Plane.Type.HORIZONTAL_UPWARD_FACING&&plane.getSubsumedBy()==null&&plane.getExtentX()>=.35&&plane.getExtentZ()>=.35&&Math.abs(pose.ty()-worldToOrigin.compose(plane.getCenterPose()).ty()-mountHeight)<.10;}
  private Plane findFloor(Session s,Pose pose,Pose worldToOrigin,Float mappedY){double min=.10;Plane best=null;for(Plane plane:s.getAllTrackables(Plane.class)){if(!floorMatches(plane,pose,worldToOrigin))continue;float py=worldToOrigin.compose(plane.getCenterPose()).ty();if(mappedY!=null&&Math.abs(py-mappedY)>.08)continue;double err=Math.abs(pose.ty()-py-mountHeight);if(err<min){min=err;best=plane;}}return best;}
- private void updateDepth(Session s,Frame f,Camera c,Pose pose,Pose worldToOrigin,long now){
+ private void updateDepth(Session s,Frame f,Camera c,Pose pose,Pose worldToOrigin,long now,boolean recoverFloor){
   if(!depthEnabled){robot.depthState("unsupported");return;}
   // Select a tracked horizontal upward-facing plane close to the physically measured camera height.
   // A countertop/table cannot be treated as floor if its height disagrees with the mounting measurement.
-  if(floorY==null){if(now-lastFloorScanAt<250)return;lastFloorScanAt=now;Plane best=findFloor(s,pose,worldToOrigin,null);if(best!=null){floorY=worldToOrigin.compose(best.getCenterPose()).ty();floorPlane=best;}}
-  if(floorY==null){robot.depthUnavailable("floor-not-recognized");return;}
+  if(floorY==null&&!recoverFloor&&now-lastFloorScanAt>=250){lastFloorScanAt=now;Plane best=findFloor(s,pose,worldToOrigin,null);if(best!=null){floorY=worldToOrigin.compose(best.getCenterPose()).ty();floorPlane=best;robot.floorSource("tracked-plane");}}
   try(Image d=f.acquireRawDepthImage16Bits();Image conf=f.acquireRawDepthConfidenceImage()){
    // A reprojected old depth image or duplicate timestamp does not refresh the watchdog.
    if(d.getTimestamp()!=f.getTimestamp()||d.getTimestamp()<=lastDepthTs){if(now-lastDepthAt>1600)robot.depthState("waiting-fresh-depth");return;}
@@ -125,12 +127,22 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    ByteBuffer db=dp.getBuffer().duplicate().order(ByteOrder.LITTLE_ENDIAN),cb=cp.getBuffer().duplicate();
    int stride=Math.max(1,(int)Math.ceil(Math.sqrt(w*h/2200.0))),floorCount=0;
    JSONArray points=new JSONArray();
+   List<float[]> measured=new ArrayList<>();
    for(int y=0;y<h;y+=stride)for(int x=0;x<w;x+=stride){
     int di=y*dp.getRowStride()+x*dp.getPixelStride(),ci=y*cp.getRowStride()+x*cp.getPixelStride();if(di+1>=db.limit()||ci>=cb.limit())continue;
     int confidence=cb.get(ci)&255;int mm=db.getShort(di)&65535;if(confidence<145||mm<180||mm>4000)continue;
     float z=mm*.001f;float[] world=pose.transformPoint(new float[]{(float)((x-cx)*z/fx),(float)(-(y-cy)*z/fy),-z});
+    if(Float.isFinite(world[0])&&Float.isFinite(world[1])&&Float.isFinite(world[2]))measured.add(world);
+   }
+   if(floorY==null||recoverFloor){
+    Double candidate=RawFloorEvidence.candidate(measured,pose.ty()-mountHeight);
+    if(candidate!=null&&floorY!=null&&!floorRecheck&&Math.abs(candidate-floorY)>.08)candidate=null;
+    if(!rawFloorEvidence.observe(candidate,pose.tx(),pose.ty(),pose.tz(),now,robot.floorRecoveryStationary())){robot.depthUnavailable(candidate==null?"floor-not-recognized":"floor-recovering");return;}
+    floorY=candidate.floatValue();floorPlane=null;floorRecheck=false;rawFloorEvidence.reset();robot.floorSource("measured-raw-depth");
+   }
+   for(float[] world:measured){
     double relative=world[1]-floorY;String kind;
-    if(Math.abs(relative)<=.035){kind="floor";floorCount++;}else if(relative>=.06&&relative<=1.1){kind="obstacle";}else continue;
+    if(Math.abs(relative)<=.035){kind="floor";floorCount++;}else if(relative<=-.06||relative>=.06&&relative<=1.1){kind="obstacle";}else continue;
     if(!Float.isFinite(world[0])||!Float.isFinite(world[2]))continue;
     points.put(new JSONArray().put(Math.round(world[0]*100)/100.0).put(Math.round(world[2]*100)/100.0).put(kind));
    }

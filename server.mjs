@@ -34,7 +34,7 @@ function dispatch(a,id,v){
  case 'confirm-map':return engine.confirmMap(id,v.teachFromHome===true);case 'claim':return engine.claim(id);case 'heartbeat':return engine.heartbeat(id);case 'release-owner':return engine.releaseOwner(id);
  case 'arm':return engine.arm(id,v.mode,v.checks);case 'start-drive':return engine.startDrive(id,v.checks,v.mode);case 'reset':return engine.reset(id);case 'stop':return engine.stop();
  case 'finish-manual':return engine.finishManual(id);case 'geometry':return engine.setGeometry(id,v.radius);case 'manual':return engine.manual(id,v.l,v.r,v.seq);case 'release':return engine.release(id,v.seq);
- case 'plan-map':return engine.planOnMap(id,v.slot,v.targets);case 'save-map':return engine.saveMapRoute(id);case 'discard-map':return engine.discardMapRoute(id);case 'select-version':return engine.selectVersion(id,v.version);case 'record':return engine.begin(id,v.slot);case 'resume-record':return engine.resumeRecord(id);case 'discard-record':return engine.discardRecord(id);case 'save':return engine.save(id);case 'mission':return engine.mission(id,v.slot);case 'straight-test':return engine.startStraightTest(id,v.slot,v.checks);case 'dispatch-delivery':return engine.dispatchMission(id,v.slot,v.checks,v.version,v.practice);case 'aux':return engine.aux(id,v);
+ case 'explore':return engine.startExplore(id,v.checks);case 'stop-explore':return engine.finishExplore(id);case 'plan-map':return engine.planOnMap(id,v.slot,v.targets);case 'save-map':return engine.saveMapRoute(id);case 'discard-map':return engine.discardMapRoute(id);case 'select-version':return engine.selectVersion(id,v.version);case 'record':return engine.begin(id,v.slot);case 'resume-record':return engine.resumeRecord(id);case 'discard-record':return engine.discardRecord(id);case 'save':return engine.save(id);case 'mission':return engine.mission(id,v.slot);case 'straight-test':return engine.startStraightTest(id,v.slot,v.checks);case 'dispatch-delivery':return engine.dispatchMission(id,v.slot,v.checks,v.version,v.practice);case 'aux':return engine.aux(id,v);
  case 'sim-obstacle':if(!sim)throw Error('Simulation only');engine.own(id);return simulator.obstacle(v.enabled===true);
  default:throw Error('Unknown action.');
  }
@@ -66,7 +66,7 @@ server.on('upgrade',(req,socket,head)=>{
  wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));
 });
 wss.on('connection',ws=>{
- if(bot){ws.terminate();return;}bot=ws;frame=null;engine.newPhone();console.log('Huawei robot link connected.');
+ if(bot){ws.terminate();return;}bot=ws;frame=null;engine.newPhone();console.log('Android robot link connected.');
  let alive=true;ws.on('pong',()=>alive=true);const ping=setInterval(()=>{if(!alive){ws.terminate();return;}alive=false;ws.ping();},4000);
  ws.on('message',(data,binary)=>{
   if(binary){if(data.length>300&&data.length<300000&&data[0]===255&&data[1]===216&&data.at(-2)===255&&data.at(-1)===217){frame=Buffer.from(data);frameAt=Date.now();frameSeq++;}return;}
@@ -77,7 +77,7 @@ wss.on('connection',ws=>{
 });
 const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute V2.0 RC25 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute V2.0 RC26 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);

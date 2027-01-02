@@ -1,3 +1,11 @@
+## RC26 — Explore & Map / OnePlus 13R
+- Existing RC25 Home marker, V1/V2, pairing and route versions remain in the original Mac data folder. The updater backs up and compares route files before startup.
+- New supervised bounded Explore & Map uses only fresh measured footprint-clear floor, encoder and pose checks, 100 cm sonar clearance and low measured speed. No reverse or blind turns; stops on loss, no frontier, stall, or scan limit (60 s / 4 m / 2 m radius / 12 steps).
+- Measured raw-depth floor recovery can establish a floor when ARCore has not identified a plane, using actual confidence-filtered depth across a broad footprint and a stationary temporal stability check. Cannot create depth from reflections/no-return.
+- Start landmarks and alignment distance/heading on saved routes. Phone model and floor-source diagnostics.
+- Matched Android APK uses Google ARCore-compatible Android phones including OnePlus 13R. Not tested on that physical device. Use original Home marker, measure lens height and match previous camera mounting position. Never operate unattended or allow children to drive.
+- Before any physical autonomy, confirm actual braking, manual directions, physical stop, loss watchdog, sonar, clear level floor and no nearby people/pets/stairs. No motion re-arms automatically after a fault.
+
 # Master Gadgets RoboRoute
 
 **Teach your robot a route. Send it on a delivery. Bring it back.**

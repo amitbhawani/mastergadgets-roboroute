@@ -1,3 +1,8 @@
+## 2.0.0-rc.26
+- Supervised bounded Explore & Map with fresh floor footprint validation and separate Android mode/watchdog; zero on loss and retain persisted map, routes unchanged.
+- Raw-depth floor recovery using confidence-filtered measured point distribution and stationary stability, no synthesized floor. Route start/heading and Android model diagnostics.
+- Mac data-only backup verification, remove stale fallback draft injection. OnePlus 13R compatible matched Android build, physical acceptance pending.
+
 ## v2.0.0-rc.25 — Home-first continuous teaching
 
 - Capture actual Home starting pose before turning, with no overwrite of V1.

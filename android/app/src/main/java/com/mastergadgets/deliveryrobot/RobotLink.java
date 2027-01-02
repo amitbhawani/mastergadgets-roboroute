@@ -34,7 +34,7 @@ final class RobotLink {
  private volatile PoseSample pose;
  private volatile DepthSample depth;
  private volatile boolean depthSupported=false,previewRequested=true;
- private volatile String depthState="waiting",trackingState="waiting";
+ private volatile String depthState="waiting",trackingState="waiting",floorSource="waiting";
  private volatile boolean persistentRequested=false;private volatile String landmarkState="temporary",usbDescription="USB: waiting for serial device"; private volatile int depthPoints=0,depthFloorPoints=0; private volatile int sceneLuma=-1; private volatile long sceneAt=0;
  private volatile Command command=Command.ZERO;
  private volatile boolean directHold=false;
@@ -61,7 +61,7 @@ final class RobotLink {
   boolean moving(){return l!=0||r!=0;}
  }
  RobotLink(UI ui,boolean initiallyLocked){this.ui=ui;localLocked=initiallyLocked;if(initiallyLocked)stopReason="Local STOP still latched. Inspect robot." ;try{speaker=new ToneGenerator(AudioManager.STREAM_MUSIC,65);}catch(RuntimeException ignored){}io.scheduleAtFixedRate(this::loopSafe,0,100,TimeUnit.MILLISECONDS);}
- synchronized void newSession(boolean persistent){pose=null;depth=null;persistentRequested=persistent;landmarkState=persistent?"landmark-waiting":"temporary";session=UUID.randomUUID().toString();pose=null;depth=null;trackingState="waiting";depthState="waiting";depthPoints=depthFloorPoints=0;lastDepthSent=-1;depthSupported=false;recover("New AR session; reconnecting safely.");}
+ synchronized void newSession(boolean persistent){pose=null;depth=null;persistentRequested=persistent;landmarkState=persistent?"landmark-waiting":"temporary";session=UUID.randomUUID().toString();pose=null;depth=null;trackingState="waiting";depthState="waiting";floorSource="waiting";depthPoints=depthFloorPoints=0;lastDepthSent=-1;depthSupported=false;recover("New AR session; reconnecting safely.");}
  void setActive(boolean v){active=v;if(!v)recover("Phone paused — stopped.");}
  void setPose(PoseSample p){pose=p;trackingState="tracking";}
  void landmarkState(String s){landmarkState=s;}
@@ -69,8 +69,9 @@ final class RobotLink {
  void setDepth(DepthSample d){depth=d;}
  void setDepthSupported(boolean b){depthSupported=b;}
  void depthState(String state){depthState=state;}
+ void floorSource(String source){floorSource=source;}
  // A bad plane invalidates depth immediately, not the visual-inertial pose.
- void depthUnavailable(String state){depth=null;depthState=state;depthPoints=depthFloorPoints=0;if(command.moving()&&command.mode.equals("auto"))recover("Floor clearance unavailable — stopped.");}
+ void depthUnavailable(String state){depth=null;depthState=state;depthPoints=depthFloorPoints=0;if(command.moving()&&(command.mode.equals("auto")||command.mode.equals("explore")))recover("Floor clearance unavailable — stopped.");}
  void depthCounts(int points,int floor){depthPoints=points;depthFloorPoints=floor;}
  boolean previewRequested(){return previewRequested;}
  boolean floorRecoveryStationary(){long t=now();Command c=command;return !c.moving()&&port!=null&&rpmAt>0&&t-rpmAt<=1200&&Math.abs(rpmL)<3&&Math.abs(rpmR)<3;}
@@ -144,8 +145,9 @@ final class RobotLink {
  private synchronized void receive(String text){
   try{
    JSONObject j=new JSONObject(text);if(!"command".equals(j.optString("type")))return;long n=j.getLong("seq");if(n<=lastSeq)return;
-   String mode=j.getString("mode");if(!Arrays.asList("disarmed","bench","floor","auto","straight-test","rc","direct").contains(mode))throw new JSONException("Mode");
+   String mode=j.getString("mode");if(!Arrays.asList("disarmed","bench","floor","auto","straight-test","explore","rc","direct").contains(mode))throw new JSONException("Mode");
    double cap=(mode.equals("bench")||mode.equals("rc")||mode.equals("direct"))?.8:.65,l=bounded(j,"l",-cap,cap),r=bounded(j,"r",-cap,cap);
+   if(mode.equals("explore")&&(l+r<-.001||Math.abs(Math.abs(l)-Math.abs(r))>.001))throw new JSONException("Explore must move forward or pivot");
    if(mode.equals("straight-test")&&(l<0||r<0||Math.abs(l-r)>.001))throw new JSONException("Straight test must drive forward equally");
    if(mode.equals("disarmed")&&(l!=0||r!=0))throw new JSONException("Disarmed motion");
    int i=j.getInt("indicator");if(i<-1||i>1)throw new JSONException("Indicator");
@@ -213,6 +215,7 @@ final class RobotLink {
    if(c.mode.equals("rc"))floor=floor&&parts.contains("b"); // supervised RC only; sonar keeps reporting, but is advisory
    else floor=floor&&parts.contains("s")&&t-sonarAt<=550&&sonar>=45;
    if(c.mode.equals("straight-test"))floor=floor&&persistentRequested&&"landmark-locked".equals(landmarkState)&&parts.contains("b")&&(parts.contains("wf")||parts.contains("wb"))&&rpmAt>0&&t-rpmAt<=700&&Double.isFinite(rpmL)&&Double.isFinite(rpmR)&&sonar>=100&&c.l>=0&&c.r>=0&&Math.abs(c.l-c.r)<.001;
+   if(c.mode.equals("explore"))floor=floor&&d!=null&&t-d.time<=1600&&persistentRequested&&"landmark-locked".equals(landmarkState)&&sonar>=100&&parts.contains("b")&&(parts.contains("wf")||parts.contains("wb"))&&rpmAt>0&&t-rpmAt<=700&&Double.isFinite(rpmL)&&Double.isFinite(rpmR);
    if(c.mode.equals("auto"))floor=floor&&d!=null&&t-d.time<=1600&&(!persistentRequested||"landmark-locked".equals(landmarkState));
    if(!floor){recover("Local sensor interlock stopped motion.");safe=false;}
   }
@@ -234,10 +237,10 @@ final class RobotLink {
  private synchronized void telemetry(long t){
   WebSocket socket=ws;if(!socketReady||socket==null||socket.queueSize()>250000)return;
   try{
-   long sampleSonarAt=sonarAt,sampleVoltageAt=voltageAt,sampleRpmAt=rpmAt;double sampleSonar=sonar,sampleVoltage=voltage;long sampleNow=now();JSONObject j=new JSONObject();j.put("type","telemetry").put("session",session).put("seq",++telemetrySeq).put("usb",port!=null).put("enabled",enabled).put("board",board).put("parts",new JSONArray(parts)).put("bumper",bumper).put("sonarAge",sampleNow-sampleSonarAt).put("sonarSample",sonarSeq).put("voltageAge",sampleNow-sampleVoltageAt).put("low",low);
+   long sampleSonarAt=sonarAt,sampleVoltageAt=voltageAt,sampleRpmAt=rpmAt;double sampleSonar=sonar,sampleVoltage=voltage;long sampleNow=now();JSONObject j=new JSONObject();j.put("type","telemetry").put("phoneModel",android.os.Build.MODEL).put("session",session).put("seq",++telemetrySeq).put("usb",port!=null).put("enabled",enabled).put("board",board).put("parts",new JSONArray(parts)).put("bumper",bumper).put("sonarAge",sampleNow-sampleSonarAt).put("sonarSample",sonarSeq).put("voltageAge",sampleNow-sampleVoltageAt).put("low",low);
    if(Double.isFinite(sampleSonar))j.put("sonar",sampleSonar);if(Double.isFinite(sampleVoltage))j.put("voltage",sampleVoltage);
    if(Double.isFinite(rpmL)&&Double.isFinite(rpmR))j.put("rpm",new JSONArray().put(rpmL).put(rpmR)).put("rpmAge",sampleNow-sampleRpmAt).put("rpmCaptureMs",sampleRpmAt);
-   PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("trackingState",trackingState).put("persistentRequested",persistentRequested).put("landmarkState",landmarkState).put("mapFrame",persistentRequested&&"landmark-locked".equals(landmarkState)?HomeLandmark.FRAME:"").put("usbDescription",usbDescription).put("depthPoints",depthPoints).put("depthFloorPoints",depthFloorPoints).put("stopReason",stopReason).put("autoReconnectSupported",true).put("localStop",localLocked).put("directManualSupported",true).put("rcManualSupported",true).put("rcPower80Supported",true).put("straightTestSupported",true).put("directHold",directHold).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
+   PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("floorSource",floorSource).put("trackingState",trackingState).put("persistentRequested",persistentRequested).put("landmarkState",landmarkState).put("mapFrame",persistentRequested&&"landmark-locked".equals(landmarkState)?HomeLandmark.FRAME:"").put("usbDescription",usbDescription).put("depthPoints",depthPoints).put("depthFloorPoints",depthFloorPoints).put("stopReason",stopReason).put("autoReconnectSupported",true).put("localStop",localLocked).put("directManualSupported",true).put("rcManualSupported",true).put("rcPower80Supported",true).put("straightTestSupported",true).put("exploreSupported",true).put("directHold",directHold).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
    if(p!=null)j.put("pose",new JSONObject().put("x",p.x).put("z",p.z).put("yaw",p.yaw)).put("poseAge",Math.max(0,sampleNow-p.time)).put("poseCaptureMs",p.time);
    DepthSample d=depth;boolean sendDepth=d!=null&&d.id!=lastDepthSent&&sampleNow-d.time>=0&&sampleNow-d.time<1600;if(sendDepth){j.put("depthId",d.id).put("depthAge",sampleNow-d.time).put("points",d.points);}
    int b=ui.battery();if(b>=0&&b<=100)j.put("phoneBattery",b);

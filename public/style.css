@@ -17,3 +17,5 @@
 .map-actions{display:flex;flex-wrap:wrap;gap:6px}.map-actions button{font-size:12px}canvas.planning{cursor:crosshair;outline:2px solid #e7b071;outline-offset:-2px}#mapHelp{min-height:19px}.map-panel .heading small{color:#a5ddc9}.routes-panel .heading{margin-bottom:4px}.routes-panel>p{line-height:1.5}
 
 .legend .history{background:#263744;border:1px solid #536479}.map-actions a{color:#a9d1ff;font-size:.9rem;align-self:center;text-decoration:underline}.map-actions[hidden]{display:none}
+
+#exploreInfo,#startGuide{color:#a9bdcc;font-size:.78rem;line-height:1.35;margin:.4rem 0}#explore{font-weight:750}#startGuide:empty{display:none}
