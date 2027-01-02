@@ -103,7 +103,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private boolean floorMatches(Plane plane,Pose pose,Pose worldToOrigin){return plane!=null&&plane.getTrackingState()==TrackingState.TRACKING&&plane.getType()==Plane.Type.HORIZONTAL_UPWARD_FACING&&plane.getSubsumedBy()==null&&plane.getExtentX()>=.35&&plane.getExtentZ()>=.35&&Math.abs(pose.ty()-worldToOrigin.compose(plane.getCenterPose()).ty()-mountHeight)<.10;}
  private Plane findFloor(Session s,Pose pose,Pose worldToOrigin,Float mappedY){double min=.10;Plane best=null;for(Plane plane:s.getAllTrackables(Plane.class)){if(!floorMatches(plane,pose,worldToOrigin))continue;float py=worldToOrigin.compose(plane.getCenterPose()).ty();if(mappedY!=null&&Math.abs(py-mappedY)>.08)continue;double err=Math.abs(pose.ty()-py-mountHeight);if(err<min){min=err;best=plane;}}return best;}
  // Read-only, unanchored scan: never feeds setPose, setDepth or drive permission.
- private void localizationProbe(List<float[]> measured,Pose p,long now){
+ private void localizationProbe(List<float[]> measured,Pose p,long now) throws org.json.JSONException{
   if(!persistentMode||!robot.floorRecoveryStationary()){probeFloor.reset();robot.clearLocalizationProbe();return;}
   if(now-lastProbeAt<300)return;lastProbeAt=now;
   float[] forward=p.rotateVector(new float[]{0,0,-1});

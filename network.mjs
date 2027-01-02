@@ -9,7 +9,7 @@ export function lanAddresses(interfaces={},override=''){
 export function pairingLines(addresses,port,key,sim){
  const lines=[];
  if(sim)lines.push('SIMULATOR ONLY — no phone pairing. To connect a robot, quit and open Start-Live-Robot.command.');
- for(const ip of addresses){lines.push('iPad: http://'+ip+':'+port);if(!sim)lines.push('Huawei pairing URL: ws://'+ip+':'+port+'/robot/'+key);}
- if(!sim&&!addresses.length)lines.push('No private Wi-Fi IPv4 address detected. On the Mac, open System Settings > Wi-Fi > Details > TCP/IP and read IPv4 Address.','Huawei pairing URL (replace MAC_WIFI_IP with that address): ws://MAC_WIFI_IP:'+port+'/robot/'+key);
+ for(const ip of addresses){lines.push('iPad: http://'+ip+':'+port);if(!sim)lines.push('Android pairing URL: ws://'+ip+':'+port+'/robot/'+key);}
+ if(!sim&&!addresses.length)lines.push('No private Wi-Fi IPv4 address detected. On the Mac, open System Settings > Wi-Fi > Details > TCP/IP and read IPv4 Address.','Android pairing URL (replace MAC_WIFI_IP with that address): ws://MAC_WIFI_IP:'+port+'/robot/'+key);
  return lines;
 }
