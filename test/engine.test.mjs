@@ -403,13 +403,12 @@ test('RC22 protected floor obstacle holds a draft, never rearms automatically, a
  f.set({sonar:20});assert.equal(e.armed,false);assert.equal(e.pausedRecord.autoContinue,true);f.set({sonar:150});f.step(500);assert.equal(e.armed,false);
  e.startDrive(id,{physical:true,clearArea:true});assert.equal(e.mode,'recording');assert.equal(e.record.version,1);assert.deepEqual(e.cmd,{l:0,r:0});
 });
-test('RC22 permits saving only verified paused endpoint, not a route across missing tracking',()=>{
+test('RC24 saves only verified paused points without claiming current position',()=>{
  const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');
  for(let i=1;i<=6;i++){f.step(300);f.set({pose:{x:i*.15,z:0,yaw:0}});}f.step(500);
  const points=e.record.points.map(p=>({...p}));f.set({sonarAge:999});assert.equal(e.armed,false);assert.equal(e.state().pausedSaveReady,true);
  f.set({tracking:false});assert.equal(e.state().pausedSaveReady,false);assert.throws(()=>e.save(id));
- f.set({tracking:true,pose:{x:1.2,z:0,yaw:0}});f.step(500);assert.equal(e.state().pausedSaveReady,false);assert.throws(()=>e.save(id));
- f.set({pose:{x:.9,z:0,yaw:0}});f.step(500);assert.equal(e.state().pausedSaveReady,true);e.save(id);assert.deepEqual(e.routes.kitchen.points,points);assert.equal(e.armed,false);assert.equal(e.pausedRecord,null);
+ f.set({tracking:true,pose:{x:1.2,z:0,yaw:0}});f.step(500);assert.equal(e.state().pausedSaveReady,true);e.save(id);assert.deepEqual(e.routes.kitchen.points,points);assert.equal(e.location,'unknown');assert.equal(e.armed,false);assert.equal(e.pausedRecord,null);
 });
 test('RC22 explicit STOP while a sensor draft is held cancels automatic continuation',()=>{
  const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');f.step(300);f.set({sonarAge:999});assert.equal(e.pausedRecord.autoContinue,true);

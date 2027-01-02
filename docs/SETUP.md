@@ -1,3 +1,9 @@
+## RC24 first supervised journey
+1. Stop/disarm. Run Mac updater against the original folder while the old server is running; verify the private backup. Install matched APK; preserve marker/mount and pairing.
+2. Confirm the fixed home marker as soon as visual-inertial tracking is active, even if floor depth is unavailable. If the V1 draft has >=3 valid waypoints covering >=60 cm, Save verified section. If it has only one, return to its last marked point/heading and finish teaching. Save. No fabricated waypoint.
+3. Return to the saved starting point and heading, stop and disarm. In a fully clear flat 0.6–2 m straight corridor with at least 1 m clear beyond destination, select Test V1 straight route if depth is missing. Verify physical braking, sensors, link-loss stop and direction; adult beside physical switch. No payload, people, pets, stairs or detours. The trial is fully stop-only; full delivery still requires fresh depth.
+4. Verify actual physical arrival, wheel stop, and the dashboard tracked-arrival record. Do not claim completion from simulation alone.
+
 # RoboRoute V2.0 RC20 — setup and physical acceptance
 **Development release, not a certified safety system.** Mac-hosted controller for OpenBot RTR-520, a dedicated Huawei P30 Android bridge, and optional iPad browser. No gamepad, stock OpenBot discovery, Google login or internet signaling service needed. Physical operation has not been tested with this build. The Android component must be built and installed before live use.
 

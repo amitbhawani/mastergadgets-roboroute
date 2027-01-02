@@ -1,12 +1,1 @@
-RC23: Live RC22 fixed home marker locked, tracking false (lens-height-mismatch), zero motor output and one V1 waypoint. Private backup created separately; no complete trajectory recovered. Software changes address stale floor-plane refinement, stationary recovery, draft checkpoint/reload, and explicit endpoint verification. Actual hardware recovery and autonomous replay must be tested.
-
-RC22: Observed RC21 live dashboard with V1 draft preserved, sonar 220 cm, tracking unavailable and camera-height disagreement. Regression checks verify obstacle hold, stale sonar and protected-floor interruption, stationary continuation without motor restart, paused endpoint save, explicit STOP, and no three-minute teaching timeout. Software verification only; physical route continuation pending.
-
-RC21: Live RC20 dashboard showed recognized landmark, then control expired during confirmation. Native confirmation blocked heartbeat; stationary confirm now atomically claims free lease, with no motion. Retest on physical dashboard after installing Mac update.
-
-RoboRoute 2.0.0-rc.20 — 2027-01-01
-Local software verification: restored route versions across independent Mac engine and AR session identities, marker acquisition and confirmation, preservation of old temporary data, historical floor excluded from planner, shifted/unknown marker and pose jump fail closed, and encoder calibration diagnostics. Android compilation and package signing are checked by GitHub release workflow. No physical marker recognition, USB replug, reboot relocalization or autonomous playback has yet been demonstrated. Physical acceptance is required; do not sell as finished or certified.
-
-RoboRoute 2.0.0-rc.19 — 2027-01-01
-Observed live RC18: V1 paused, tracking unavailable, depth waiting, direct RC active, sonar 49 cm, voltage 11.41 V, RPM 0/0. Camera remained live. Root ARCore failure reason was not exposed by RC15.
-RC19 adds fresh-depth acquisition and preview prioritization, explicit tracking causes and depth counts, last-known pose display, resume position gate, and stationary direct-mode switching. Software tests cover guards and mode changes; APK build/physical depth recovery, route playback and calibrated odometry remain distinct verification steps.
+RC24 local validation: Node test suite and simulated end-to-end V1 restore, teach, save, restart and straight proof. Hardware test pending. Android assembly and signing verification run in GitHub Actions.

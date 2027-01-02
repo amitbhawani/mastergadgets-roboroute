@@ -1,3 +1,9 @@
+## v2.0.0-rc.24 — one supervised journey proof
+- Separate ARCore visual-inertial pose from floor-depth state; invalidate clearance immediately on floor recheck or mismatch, retain authentic pose and unchanged marker frame.
+- Save validated paused waypoints even away from endpoint (no inferred gap or destination claim); archive the draft only after successful saved route write. Keep durable draft/route backup across upgrades.
+- Explicit supervised short straight-route proof, live anchored pose, wheel RPM, verified sonar and braking, 100 cm clearance, bounded speed, no blind turning or detouring. Full mapped navigation retains fresh depth gate.
+- Complete simulated capture, persistent restore, save, restart, tracked straight arrival and fault stops. Physical acceptance remains pending.
+
 ## v2.0.0-rc.23 — Floor recovery and durable drafts
 - Correct the stale floor-plane lockout: after a discrepancy, only a fresh, stable same-plane/same-level candidate may automatically recover. Deliberate local floor/lens-height recheck is required to select a different level. Keep the original landmark anchor/session; no old depth accepted.
 - Authenticated updater reads a stationary live RC22 draft before restart. Confirmed home-frame drafts checkpoint locally and restore as non-replayable drafts, requiring original marker and endpoint verification. Invalidated drafts archive instead of replaying.
