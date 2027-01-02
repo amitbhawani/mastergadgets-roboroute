@@ -43,17 +43,17 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   tts=new android.speech.tts.TextToSpeech(this,result->{ttsReady=result==android.speech.tts.TextToSpeech.SUCCESS;});
   LinearLayout root=new LinearLayout(this);root.setPadding(16,12,16,12);root.setOrientation(LinearLayout.HORIZONTAL);root.setBackgroundColor(Color.rgb(16,25,35));
   ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1.3f));LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(0,0,14,0);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));
-  TextView title=new TextView(this);title.setText("RoboRoute · Map Pilot 1.4");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
+  TextView title=new TextView(this);title.setText("RoboRoute · Room Mapper 1.5");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
   Button connect=new Button(this);connect.setText("Connect / reset local stop");connect.setOnClickListener(v->prepareRobot());controls.addView(connect);
   usbStatus=new TextView(this);usbStatus.setText("USB: waiting for serial device");usbStatus.setTextColor(Color.WHITE);controls.addView(usbStatus);
   mapStatus=new TextView(this);mapStatus.setText("Map: waiting for camera");mapStatus.setTextColor(Color.WHITE);controls.addView(mapStatus);
   Button stop=new Button(this);stop.setText("STOP");stop.setBackgroundColor(Color.rgb(161,34,54));stop.setTextColor(Color.WHITE);stop.setOnClickListener(v->{robot.stop("Phone emergency stop.");});controls.addView(stop);
   Button settingsButton=new Button(this);settingsButton.setText("Connection and camera settings");controls.addView(settingsButton);
   LinearLayout settings=new LinearLayout(this);settings.setOrientation(LinearLayout.VERTICAL);controls.addView(settings);
-  TextView hint=new TextView(this);hint.setText("Pairing URL from Mac Terminal. Measure lens height for route mapping.");settings.addView(hint);
+  TextView hint=new TextView(this);hint.setText("Use the Mac pairing address. Measure lens height from the floor. Set Home later.");settings.addView(hint);
   url=new EditText(this);url.setSingleLine(true);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);url.setHint("ws://192.168…/robot/…");url.setText(getPreferences(MODE_PRIVATE).getString("url",""));settings.addView(url,new LinearLayout.LayoutParams(-1,-2));
   LinearLayout heights=new LinearLayout(this);TextView label=new TextView(this);label.setText("Lens height above floor (cm)");heights.addView(label);height=new EditText(this);height.setSingleLine(true);height.setInputType(2);height.setText(getPreferences(MODE_PRIVATE).getString("height","25"));heights.addView(height,new LinearLayout.LayoutParams(0,-2,1));settings.addView(heights);
-  persistent=new CheckBox(this);persistent.setText("Persistent home map (no printed marker)");persistent.setTextColor(Color.WHITE);persistent.setChecked(getPreferences(MODE_PRIVATE).getBoolean("persistent",true));settings.addView(persistent);
+  persistent=new CheckBox(this);persistent.setText("Record room geometry");persistent.setTextColor(Color.WHITE);persistent.setChecked(getPreferences(MODE_PRIVATE).getBoolean("persistent",true));settings.addView(persistent);
   persistent.setOnCheckedChangeListener((v,checked)->{getPreferences(MODE_PRIVATE).edit().putBoolean("persistent",checked).apply();stopAr();startAr();});
   Button floor=new Button(this);floor.setText("Recheck floor (keep map)");floor.setOnClickListener(v->{
    try{double cm=Double.parseDouble(height.getText().toString());if(cm<8||cm>100||!Double.isFinite(cm))throw new IllegalArgumentException();

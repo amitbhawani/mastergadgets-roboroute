@@ -37,6 +37,10 @@ final class RobotLink {
  private volatile DepthSample depth;
  private volatile LocalizationProbe localizationProbe;
  private volatile DepthSample room;private long sentRoom=-1;
+ volatile PoseSample surveyPose;
+ volatile DepthSample surveyCloud;
+ private long lastCloudSent=-1;
+ void clearSurveyCamera(){surveyPose=null;surveyCloud=null;}
  void setRoom(DepthSample sample){room=sample;}
  private volatile DepthSample spatialSample;private long lastSpatialSent=-1;
  private volatile VisualKeyframe visualKeyframe;private long lastVisualSent=-1;private volatile PhoneInertial inertial;
@@ -86,7 +90,7 @@ final class RobotLink {
   boolean moving(){return l!=0||r!=0;}
  }
  RobotLink(UI ui,boolean initiallyLocked){this.ui=ui;localLocked=initiallyLocked;if(initiallyLocked)stopReason="Local STOP still latched. Inspect robot." ;try{speaker=new ToneGenerator(AudioManager.STREAM_MUSIC,65);}catch(RuntimeException ignored){}io.scheduleAtFixedRate(this::loopSafe,0,100,TimeUnit.MILLISECONDS);}
- synchronized void newSession(boolean persistent){room=null;sentRoom=-1;spatialSample=null;lastSpatialSent=-1;visualKeyframe=null;lastVisualSent=-1;localizationProbe=null;lastProbeSent=-1;navSpeedBase=null;navOverspeed=false;pose=null;depth=null;persistentRequested=persistent;landmarkState=persistent?"local-waiting":"temporary";session=UUID.randomUUID().toString();pose=null;depth=null;trackingState="waiting";depthState="waiting";floorSource="waiting";depthPoints=depthFloorPoints=0;lastDepthSent=-1;depthSupported=false;recover("New AR session; reconnecting safely.");}
+ synchronized void newSession(boolean persistent){clearSurveyCamera();lastCloudSent=-1;room=null;sentRoom=-1;spatialSample=null;lastSpatialSent=-1;visualKeyframe=null;lastVisualSent=-1;localizationProbe=null;lastProbeSent=-1;navSpeedBase=null;navOverspeed=false;pose=null;depth=null;persistentRequested=persistent;landmarkState=persistent?"local-waiting":"temporary";session=UUID.randomUUID().toString();pose=null;depth=null;trackingState="waiting";depthState="waiting";floorSource="waiting";depthPoints=depthFloorPoints=0;lastDepthSent=-1;depthSupported=false;recover("New AR session; reconnecting safely.");}
  void setActive(boolean v){active=v;if(!v)recover("Phone paused — stopped.");}
  void setPose(PoseSample p){
   PoseSample base=navSpeedBase;
@@ -102,7 +106,7 @@ final class RobotLink {
  void depthState(String state){depthState=state;}
  void floorSource(String source){floorSource=source;}
  // A bad plane invalidates depth immediately, not the visual-inertial pose.
- void depthUnavailable(String state){spatialSample=null;depth=null;depthState=state;depthPoints=depthFloorPoints=0;if(command.moving()&&(command.mode.equals("auto")||command.mode.equals("explore")||command.mode.equals("map-nav")))recover("Floor clearance unavailable — stopped.");}
+ void depthUnavailable(String state){depth=null;depthState=state;depthPoints=depthFloorPoints=0;if(command.moving()&&(command.mode.equals("auto")||command.mode.equals("explore")||command.mode.equals("map-nav")))recover("Floor clearance unavailable — stopped.");}
  void depthCounts(int points,int floor){depthPoints=points;depthFloorPoints=floor;}
  boolean previewRequested(){return previewRequested;}
  boolean floorRecoveryStationary(){long t=now();Command c=command;return !c.moving()&&port!=null&&rpmAt>0&&t-rpmAt<=1200&&Math.abs(rpmL)<3&&Math.abs(rpmR)<3;}
@@ -295,7 +299,13 @@ final class RobotLink {
    DepthSample scan=room;
    boolean sendRoom=scan!=null&&scan.id!=sentRoom&&p!=null&&sampleNow-scan.time>=0&&sampleNow-scan.time<350&&socket.queueSize()<32000;
    if(sendRoom)j.put("sceneId",scan.id).put("sceneAge",sampleNow-scan.time).put("sceneCm",scan.points);
-   if(!socket.send(j.toString()))lost(socket);else {if(sendRoom)sentRoom=scan.id;if(sendDepth)lastDepthSent=d.id;if(sendProbe)lastProbeSent=probe.id;if(sendVisual)lastVisualSent=k.id;if(sendSpatial)lastSpatialSent=spatial.id;}
+   j.put("roomMapper",15);
+   PoseSample sp=surveyPose;DepthSample cloud=surveyCloud;
+   boolean surveyFresh=sp!=null&&sampleNow>=sp.time&&sampleNow-sp.time<=300;
+   if(surveyFresh)j.put("surveyCamera",new JSONObject().put("x",sp.x).put("z",sp.z).put("yaw",sp.yaw).put("ms",sp.time).put("age",sampleNow-sp.time));
+   boolean sendCloud=surveyFresh&&cloud!=null&&cloud.id!=lastCloudSent&&sampleNow>=cloud.time&&sampleNow-cloud.time<=350&&socket.queueSize()<32000;
+   if(sendCloud)j.put("surveyCloud",cloud.points).put("surveyCloudMs",cloud.time);
+   if(!socket.send(j.toString()))lost(socket);else {if(sendCloud)lastCloudSent=cloud.id;if(sendRoom)sentRoom=scan.id;if(sendDepth)lastDepthSent=d.id;if(sendProbe)lastProbeSent=probe.id;if(sendVisual)lastVisualSent=k.id;if(sendSpatial)lastSpatialSent=spatial.id;}
   }catch(Exception ignored){}
  }
  void jpeg(byte[] b){WebSocket socket=ws;if(previewRequested&&socketReady&&socket!=null&&socket.queueSize()<100000&&b.length<250000)socket.send(okio.ByteString.of(b));}

@@ -41,6 +41,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private final HomeLandmark landmark=new HomeLandmark();
  private boolean persistentMode;
  private Plane floorPlane;
+ private SurveyCamera survey;private long lostSince=-1,lastRestart=-10000;
  private boolean depthEnabled,fullDepth;private RoomCapture room=new RoomCapture();private long lastRoomAt=0,roomId=0;
  private DepthFrames depthFrames=new DepthFrames();
  private final FloorStability floorStability=new FloorStability();
@@ -49,7 +50,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private final RawFloorEvidence probeFloor=new RawFloorEvidence();
  private long probeId=0, lastProbeTs=-1, lastProbeAt=0;
  SpatialCamera(RobotLink robot,Preview preview){this.robot=robot;this.preview=preview;}
- void configure(Session s,double height,boolean persistent){naturalLandmarks.reset();robot.clearVisualKeyframe();lastVisualAt=0;lastSpatialAt=0;landmark.reset();persistentMode=persistent;references.reset();session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();probeFloor.reset();lastProbeTs=-1;lastProbeAt=0;robot.clearLocalizationProbe();robot.floorSource("waiting");room=new RoomCapture();lastRoomAt=0;fullDepth=s!=null&&s.getConfig().getDepthMode()==Config.DepthMode.AUTOMATIC;depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;depthFrames=new DepthFrames();robot.depthDiagnostics(depthFrames.counts());lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
+ void configure(Session s,double height,boolean persistent){survey=new SurveyCamera(robot);robot.clearSurveyCamera();lostSince=-1;lastRestart=-10000;naturalLandmarks.reset();robot.clearVisualKeyframe();lastVisualAt=0;lastSpatialAt=0;landmark.reset();persistentMode=persistent;references.reset();session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();probeFloor.reset();lastProbeTs=-1;lastProbeAt=0;robot.clearLocalizationProbe();robot.floorSource("waiting");room=new RoomCapture();lastRoomAt=0;fullDepth=s!=null&&s.getConfig().getDepthMode()==Config.DepthMode.AUTOMATIC;depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;depthFrames=new DepthFrames();robot.depthDiagnostics(depthFrames.counts());lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
  @Override public void onSurfaceCreated(GL10 gl,EGLConfig config){int[] t=new int[1];GLES20.glGenTextures(1,t,0);texture=t[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}
  @Override public void onSurfaceChanged(GL10 gl,int width,int height){GLES20.glViewport(0,0,width,height);}
  @Override public void onDrawFrame(GL10 gl){
@@ -62,12 +63,23 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    // Capture pose and depth before JPEG work. A camera preview must not delay navigation samples.
    Pose visualOrigin=null;RobotLink.PoseSample visualPose=null;
    try{
-    if(c.getTrackingState()!=TrackingState.TRACKING){robot.clearLocalizationProbe();probeFloor.reset();robot.trackingLost("camera-"+c.getTrackingFailureReason().name().toLowerCase(java.util.Locale.ROOT));return;}
+    if(c.getTrackingState()!=TrackingState.TRACKING){robot.clearSurveyCamera();robot.clearLocalizationProbe();probeFloor.reset();robot.trackingLost("camera-"+c.getTrackingFailureReason().name().toLowerCase(java.util.Locale.ROOT));return;}
     Pose worldCamera=c.getPose();
+    if(persistentMode)survey.observe(f,c,mountHeight,t);
     // Maintain overlapping, verified local references; do not freeze the
     // entire room map when the first Home anchor is no longer tracked.
     Pose worldToOrigin=references.update(worldCamera,t);
-    if(worldToOrigin==null){robot.clearLocalizationProbe();probeFloor.reset();String why=references.loss();if(persistentMode)robot.landmarkState("anchor-stopped".equals(why)?"local-anchor-lost":"local-waiting");robot.trackingLost(why);return;}
+    if(worldToOrigin==null){robot.clearLocalizationProbe();probeFloor.reset();String why=references.loss();if(persistentMode)robot.landmarkState("anchor-stopped".equals(why)?"local-anchor-lost":"local-waiting");robot.trackingLost(why);
+     if(lostSince<0)lostSince=t;
+     // After a long gap the previous references cannot be safely re-used.
+     // Restart *only* while parked. New identity forces a fresh map match.
+     if(persistentMode&&t-lostSince>=2200&&t-lastRestart>=12000&&robot.stoppedForRecovery()){
+      lastRestart=t;lostSince=-1;references.reset();floorY=null;floorPlane=null;
+      floorRecheck=false;rawFloorEvidence.reset();floorStability.reset();naturalLandmarks.reset();
+      robot.newSession(true);robot.setDepthSupported(depthEnabled);
+     }
+     return;}
+    lostSince=-1;
     if(persistentMode)robot.landmarkState("local-tracking");
     Pose p=worldToOrigin.compose(worldCamera);float[] forward=p.rotateVector(new float[]{0,0,-1});
     if(Math.hypot(forward[0],forward[2])<.65){robot.trackingLost("camera-angle");return;}
@@ -180,6 +192,13 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    if(age<0){if(now-lastDepthAt>1600)robot.depthState("waiting-fresh-depth");return;}
    now-=age;
    int floorCount=0;JSONArray points=new JSONArray();List<float[]> measured=readDepthPoints(d,conf,c,pose);
+   // Height-relative room geometry can arrive before a reliable navigation plane.
+   if(persistentMode&&now-lastSpatialAt>=800){
+    lastSpatialAt=now;JSONArray xyz=new JSONArray();int step=Math.max(1,(measured.size()+899)/900);
+    for(int j=0;j<measured.size();j+=step){float[] w=measured.get(j);double h=w[1]-(floorY==null||recoverFloor?pose.ty()-mountHeight:floorY);if(h<-.3||h>3.5)continue;xyz.put(new JSONArray().put(Math.round(w[0]*100)/100.0).put(Math.round(h*100)/100.0).put(Math.round(w[2]*100)/100.0));}
+    if(xyz.length()>=12)robot.setSpatialSample(new RobotLink.DepthSample(++spatialId,now,xyz));
+   }
+
    if(floorY==null||recoverFloor){
     Double candidate=RawFloorEvidence.candidate(measured,pose.ty()-mountHeight);
     if(candidate!=null&&floorY!=null&&!floorRecheck&&Math.abs(candidate-floorY)>.08)candidate=null;
@@ -187,12 +206,6 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
     floorY=candidate.floatValue();floorPlane=null;floorRecheck=false;rawFloorEvidence.reset();robot.floorSource("measured-raw-depth");
    }
    localizationProbe(measured,pose,now);
-   if(persistentMode&&now-lastSpatialAt>=800){
-    lastSpatialAt=now;JSONArray xyz=new JSONArray();int step=Math.max(1,(measured.size()+899)/900);
-    for(int j=0;j<measured.size();j+=step){float[] w=measured.get(j);double h=w[1]-floorY;if(h<-.3||h>3.5)continue;xyz.put(new JSONArray().put(Math.round(w[0]*100)/100.0).put(Math.round(h*100)/100.0).put(Math.round(w[2]*100)/100.0));}
-    if(xyz.length()>=12)robot.setSpatialSample(new RobotLink.DepthSample(++spatialId,now,xyz));
-   }
-
    for(float[] world:measured){
     double relative=world[1]-floorY;String kind;
     if(Math.abs(relative)<=.035){kind="floor";floorCount++;}else if(relative<=-.06||relative>=.06&&relative<=1.1){kind="obstacle";}else continue;

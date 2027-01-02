@@ -4,7 +4,7 @@
  <uses-feature android:name="android.hardware.usb.host" android:required="true"/>
  <uses-feature android:name="android.hardware.camera.ar" android:required="false"/>
  <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
-    <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="RoboRoute 13R" android:usesCleartextTraffic="true" android:allowBackup="false">
+    <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="RoboRoute Mapper" android:usesCleartextTraffic="true" android:allowBackup="false">
   <meta-data android:name="com.google.ar.core" android:value="optional"/>
   <activity android:name="com.mastergadgets.deliveryrobot.MainActivity" android:screenOrientation="landscape" android:exported="true" android:configChanges="orientation|screenSize" android:launchMode="singleTop">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
