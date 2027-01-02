@@ -1,3 +1,4 @@
+import {SurveyLayer} from './room-book.mjs';
 import {FloorView} from './floor-view.mjs';
 import {RoomScene} from './room-scene.mjs';
 import {DriveJournal} from './drive-journal.mjs';
@@ -54,7 +55,9 @@ function governedPower(request,previous,speed,elapsed,same){
  return Math.min(request,previous+FLOOR_STEP);
 }
 export class RobotEngine{
- constructor({now=()=>performance.now(),send=()=>{},live=true,store=null}={}){
+ constructor({now=()=>performance.now(),send=()=>{},live=true,store=null,book=null}={}){
+  this.book=book;if(book)store=book.store();
+  this.layer=book?new SurveyLayer(store?.file):null;
   Object.assign(this,{now,send,live,store});this.grid=new Grid();this.owner=null;this.beat=-Infinity;this.session=null;this.phone=null;this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.pose=null;this.lastKnownPose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.sonarAt=-Infinity;this.batteryAt=-Infinity;this.poseSpeed=0;this.rawPoseSpeed=0;this.speedHistory=[];this.angularSpeed=0;this.lastMotionStop=null;this.speedHoldUntil=-Infinity;this.speedGovernor='';this.nearSeen=false;this.sonarVerified=false;this.sonarSamples=[];this.armed=false;this.locked=false;this.mode='idle';this.bench=false;this.rcManual=false;this.rcFrontBlocked=false;this.rcFrontStop=RC_FRONT_STOP;this.benchUntil=0;this.floorCheckUntil=0;this.cmd={...ZERO};this.holdUntil=0;this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.routes={};this.routeVersions=[];this.selectedVersion=null;this.mapDraft=null;this.record=null;this.pausedRecord=null;this.run=null;this.exploration=null;this.lastExplore=null;this.location='unknown';this.status='Connect the Android robot app.';this.light=.30;this.sound=true;this.tone=0;this.txSeq=0;this.lastTx=-Infinity;this.lastTick=now();this.lastDriveSeq=-1;this.planned=[];this.mapVersion=0;this.checks={};this.commissioned=false;this.stall=null;this.preview=true;this.autoLight=true;this.rearLight=true;this.turnLights=true;this.darkSince=null;this.brightSince=null;this.brakeUntil=0;this.announcement=null;this.announcementSeq=0;this.wasTransmittedMoving=false;this.cap=LIMIT;this.journal=new DriveJournal(this);this.homeNav=new HomeNavigation(this);this.locationFinder=new LocationFinder(this);this.visualMap=new VisualMap(this);this.fusion=new MotionFusion();this.floorView=new FloorView();this.roomScene=new RoomScene(store?.file);this.spatialModel=new SpatialModel(this);this.resetMapIdentity();
  }
  // A timed-out owner must be visibly released, even while already disarmed.
@@ -98,11 +101,67 @@ export class RobotEngine{
   }
 
  }
+ // Separate storage per room. A missing match never changes an old room.
+ switchRoom(id,name){
+  this.own(id);check(this.book&&!this.armed&&this.mode==='idle'&&!this.mapDraft&&!this.record,'Finish driving first.');
+  const store=this.book.store(name);check(store,'Choose an existing scan.');
+  this.stop('Opening saved scan. Waiting for location.',false);
+  this.book.select(name);this.store=store;this.wheelCalibration=new WheelCalibration();
+  this.roomScene=new RoomScene(store.file);this.journal=new DriveJournal(this);
+  this.layer=new SurveyLayer(store.file);this.resetMapIdentity();this.clearSpeed();
+  this.grid=new Grid(this.grid.radius);this.routes={};this.routeVersions=[];this.selectedVersion=null;
+  this.pose=null;this.lastKnownPose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;
+  this.lastDepth=-1;this.pausedRecord=null;this.commissioned=false;this.location='unknown';this.mapVersion++;
+ }
+ alignScan(id,room,i,j,confirmed){
+  this.own(id);
+  check(this.book&&room&&this.book.active===room&&confirmed===true&&this.localMapReady&&!this.mapDraft&&!this.pausedRecord&&!this.layer.error,'Wait for stationary tracking at the chosen point.');
+  const target=this.layer.point(i,j),input=this.localInput;
+  check(validPose(target)&&this.store.loadPersistent(LOCAL_FRAME,this.session,this.now())&&this.store.loadHomeNavigation(LOCAL_FRAME),'Select a position on an intact scan.');
+  const transform=alignment(input.pose,target);
+  this.bindHomeFrame(LOCAL_FRAME);this.localTransform=transform;this.fusion.reset();
+  this.pose=project(input.pose,transform);this.lastKnownPose={...this.pose};this.poseAt=input.at;
+  this.mapConfirmed=true;this.depthAt=-Infinity;this.layer.cut=true;this.mapVersion++;
+  this.status='Aligned by operator. Drive & scan adds to this room. Check position before driving.';
+ }
+ startRoom(id,forceNew=false){
+  check(!this.book?.active||forceNew,'Align to a known point on this scan or choose a separate room.');
+
+  check(this.book&&this.localMapReady&&!this.pausedRecord&&!this.mapDraft,'Wait for a stationary camera position before starting a scan.');
+  const input=this.localInput;
+  this.own(id);
+  this.switchRoom(id,this.book.create());
+  this.markerless=true;this.persistentRequested=true;this.localInput=input;
+  this.bindHomeFrame(LOCAL_FRAME);
+  this.localTransform=alignment(input.pose,{x:0,z:0,yaw:0});this.fusion.reset();
+  this.pose=project(input.pose,this.localTransform);this.lastKnownPose={...this.pose};
+  this.poseAt=input.at;this.mapConfirmed=true;
+  this.homeNav.write({format:1,radius:10,origin:{x:0,z:0},targets:{home:null,kitchen:null}});
+  this.persistVersions([],null,{});
+  this.status='Scanning from here. Choose Home later.';this.mapVersion++;
+ }
+ saveScanPin(id,room,segment,index){
+  this.own(id);
+  check(this.book&&room&&this.book.active===room&&!this.armed&&this.mode==='idle'&&!this.mapDraft&&!this.layer.error,'Finish driving and select the active scan.');
+  let p;
+  if(segment===null){
+   check(this.tracking&&this.mapReady&&this.recordStationary&&this.phone?.rpmFresh&&this.phone.rpm?.every(x=>Math.abs(x)<3),'Wait for a stationary position.');
+   p=this.pose;
+  }else p=this.layer.point(segment,index);
+  check(validPose(p),'Select a previously visited position.');
+  const profile=this.homeNav.profile||this.store.loadHomeNavigation(LOCAL_FRAME);
+  check(profile,'This room has no saved map.');
+  const home={x:p.x,z:p.z};
+  const next={...profile,origin:home,targets:{...profile.targets,home}};
+  if(this.persistentFrame===LOCAL_FRAME)this.homeNav.write(next);
+  else {this.store.saveHomeNavigation(next,LOCAL_FRAME);this.locationFinder.reset();}
+  this.homeNav.preview=null;this.mapVersion++;this.status='Home pin saved. Navigation still requires live floor and location.';
+ }
  get localMapReady(){const t=this.now();return !!(this.markerless&&!this.mapInvalidated&&!this.persistentFrame&&!this.armed&&this.mode==='idle'&&this.connected&&this.phone?.usb&&this.phone.board==='RTR_520'&&!this.phone.bumper&&this.phone.rpmFresh&&this.phone.rpm?.every(n=>Math.abs(n)<3)&&this.localInput&&t-this.localInput.at<=POSE_TTL&&Number.isFinite(this.localStableAt)&&t-this.localStableAt>=650);}
  // The original markerless map origin is the physically confirmed start pose.
  // A fixed reference recovery is explicit, never inferred from an arbitrary click.
  get localHomeRecoveryReady(){
-  if(!this.localMapReady)return false;
+  if(this.book||!this.localMapReady)return false;
   return !!(this.locationFinder.saved&&this.locationFinder.savedProfile);
  }
  recoverAtOriginalHome(id,confirmed){
@@ -125,6 +184,7 @@ export class RobotEngine{
   return visual||depth;
  }
  confirmLocalMap(id,kind){
+  check(!this.book||kind==='restore','Use Drive & scan to start a new room.');
   this.expireOwner();check(!this.owner||this.owner===id,'Another controller is active. Release it first.');check(this.localMapReady&&this.localMapAction===kind,'Wait for stationary live tracking or a confident saved-map match.');const input=this.localInput,old=this.confirmedLocalAlignment(this.now(),input.pose);
   const target=kind==='create'?{x:0,z:0,yaw:0}:old?.pose;
   check(validPose(target),'Saved-map match expired. Keep the robot still.');const a=alignment(kind==='create'?input.pose:old.local,target);
@@ -315,6 +375,7 @@ export class RobotEngine{
   if(!this.persistentFrame&&this.markerless)this.restoreRecognizedLocation();
   if(this.persistentRequested)this.fusion.observe(v,t,this.tracking&&this.mapReady?this.pose:null,this.wheelCalibration.summary(this.phone.rpm).metersPerReportedRevolution);
   this.homeNav.observe(v,t);
+  if(this.layer&&this.book.active&&this.persistentFrame===LOCAL_FRAME)this.layer.observe(this,v,t);
   if(this.phone.bumper){if(!this.locked||motion(this.cmd))this.stop('Bumper triggered — inspect robot and clear locally.',true);}
   if(this.armed&&(!this.phone.usb||!this.phone.enabled||!this.phone.board))this.stop(this.phone.stopReason||'Phone disabled or USB lost — stopped.',true);
   if(this.armed&&!this.bench&&!(this.rcManual?this.rcHealthy():this.floorHealthy()))this.stop(this.batteryProblem()||'Hardware or connection interlock — stopped.',true,!this.rcManual&&this.hardware()&&!this.batteryProblem()&&(this.phone.sonar===null||t-this.sonarAt>SONAR_TTL));
@@ -417,7 +478,13 @@ export class RobotEngine{
    check(cutoff>=RC_FRONT_STOP||checks?.shorterBrakingVerified===true,'Verify actual stopping distance before selecting a shorter clearance.');
    check(checks?.physical===true&&checks?.clearArea===true&&checks?.direction===true&&checks?.stop===true&&checks?.loss===true,'Confirm supervised RC conditions and previously verified stop checks.');
    check(this.rcHealthy(),'Direct RC requires RC13 Android, fresh battery, bumper feature and USB.');
-   this.claim(id);if(this.locked)this.reset(id);this.rcManual=true;this.armed=true;this.bench=false;this.cap=RC_LIMIT;this.rcFrontStop=cutoff;this.journal.begin();
+   this.claim(id);if(this.locked)this.reset(id);
+   if(this.book){
+    check(this.markerless&&this.persistentRequested,'Enable persistent mapping on the phone.');
+    if(!this.mapReady)this.startRoom(id);
+    check(this.tracking&&this.mapReady&&!this.layer.error&&!this.layer.limit,'Room scan unavailable. Check tracking and local storage.');
+   }
+   this.rcManual=true;this.armed=true;this.bench=false;this.cap=RC_LIMIT;this.rcFrontStop=cutoff;this.journal.begin();
    this.status='Direct RC ready — forward stop at '+this.rcFrontStop+' cm.';this.tone++;this.maybeResumeRecord();this.transmit(true);return;
   }
   if(mode==='bench')check(checks.lifted===true,'Securely raise all wheels before bench test.');
@@ -602,7 +669,7 @@ export class RobotEngine{
  mission(id,slot,practice=false){this.own(id);check(this.mapReady,'Confirm the fixed home marker first.');check(!this.pausedRecord,'Resume or discard paused recording first.');check(this.armed&&!this.bench&&!this.rcManual&&this.mode==='idle'&&!motion(this.cmd)&&this.floorHealthy()&&this.tracking&&this.depthFresh,'Floor driving, live depth, and tracking are required.');const route=this.routes[slot];check(route?.session===this.session&&validateRoute(route.points),'Teach this direction first.');check(dist(route.points[0],this.pose)<=.35&&Math.abs(wrap(route.points[0].yaw-this.pose.yaw))<=.55,'Place robot at the recorded starting point and heading.');
   this.run={slot,version:this.selectedVersion,practice,points:route.points,index:1,started:this.now(),planAt:-Infinity,stallAt:this.now(),stallPose:{...this.pose},blockedAt:null};this.mode='mission';this.location='unknown';this.status=(practice?'Practicing ':'Navigating ')+'V'+(this.selectedVersion??1)+' to '+(slot==='kitchen'?'kitchen':'living room')+'.';this.tone++;this.transmit(true);
  }
- stop(msg='Emergency stop. Inspect robot.',latch=true,autoContinue=false){const explored=this.exploration;this.exploration=null;const practice=this.run?.practice?this.run:null;if(msg==='Emergency stop. Inspect robot.'&&this.pausedRecord)this.pausedRecord.autoContinue=false;this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.armed=false;this.bench=false;this.rcManual=false;this.rcFrontBlocked=false;this.floorCheckUntil=0;if(this.record&&this.record.session===this.session&&this.record.points.length>0)this.pausedRecord={...this.record,autoContinue,pauseReason:msg};this.checkpointDraft(true);this.record=null;this.mapDraft=null;this.run=null;this.planned=[];this.mode='idle';this.stall=null;this.speedGovernor='';this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);this.spatialModel.flush(this.now());this.roomScene.flush(this.now());this.journal.finish(!latch&&this.tracking&&this.mapReady&&this.recordStationary&&this.phone?.rpmFresh&&this.phone.rpm?.every(n=>Math.abs(n)<3));if(practice)this.recordPractice(practice,msg.startsWith('Destination reached'));this.homeNav.afterStop(msg);this.checkpointLocalMap(true);if(explored){this.lastExplore={meters:explored.meters,steps:explored.steps,reason:msg};if(this.mapReady&&this.tracking)try{this.persistVersions(this.routeVersions,this.selectedVersion,this.routes);}catch(e){this.status+=' Map save failed.';}}}
+ stop(msg='Emergency stop. Inspect robot.',latch=true,autoContinue=false){const explored=this.exploration;this.exploration=null;const practice=this.run?.practice?this.run:null;if(msg==='Emergency stop. Inspect robot.'&&this.pausedRecord)this.pausedRecord.autoContinue=false;this.cmd={...ZERO};this.manualDemand={...ZERO};this.manualAdjustAt=-Infinity;this.armed=false;this.bench=false;this.rcManual=false;this.rcFrontBlocked=false;this.floorCheckUntil=0;if(this.record&&this.record.session===this.session&&this.record.points.length>0)this.pausedRecord={...this.record,autoContinue,pauseReason:msg};this.checkpointDraft(true);this.record=null;this.mapDraft=null;this.run=null;this.planned=[];this.mode='idle';this.stall=null;this.speedGovernor='';this.locked=latch||this.locked;this.status=msg;this.tone++;this.transmit(true);this.spatialModel.flush(this.now());this.roomScene.flush(this.now());if(this.layer){this.layer.flush(this.now());this.layer.cut=true;}this.journal.finish(!latch&&this.tracking&&this.mapReady&&this.recordStationary&&this.phone?.rpmFresh&&this.phone.rpm?.every(n=>Math.abs(n)<3));if(practice)this.recordPractice(practice,msg.startsWith('Destination reached'));this.homeNav.afterStop(msg);this.checkpointLocalMap(true);if(explored){this.lastExplore={meters:explored.meters,steps:explored.steps,reason:msg};if(this.mapReady&&this.tracking)try{this.persistVersions(this.routeVersions,this.selectedVersion,this.routes);}catch(e){this.status+=' Map save failed.';}}}
  recordPractice(run,arrived){const current=this.routeVersions.find(v=>v.id===run.version);if(!current)return;const old=current.practice?.[run.slot]||{attempts:0,arrivals:0};const practice={...current.practice,[run.slot]:{attempts:old.attempts+1,arrivals:old.arrivals+(arrived?1:0),last:arrived?'arrived':'stopped'}};const versions=this.routeVersions.map(v=>v.id===run.version?{...v,practice}:v);this.routeVersions=versions;try{this.persistVersions(versions,this.selectedVersion,this.routes);}catch{this.status+=' Practice result could not be saved.';}}
  reset(id){this.own(id);check(this.mode==='idle'&&!this.armed&&!this.phone?.bumper,'Inspect robot and clear at phone first.');this.locked=false;this.status='Stop cleared. Enable control when ready.';}
  aux(id,v){this.own(id);if(v.light!==undefined){check(finite(v.light,0,1),'Invalid light level.');this.light=v.light;this.autoLight=false;}if(typeof v.autoLight==="boolean"){this.autoLight=v.autoLight;this.darkSince=null;this.brightSince=null;}if(typeof v.rearLight==='boolean')this.rearLight=v.rearLight;if(typeof v.turnLights==='boolean')this.turnLights=v.turnLights;if(typeof v.sound==='boolean')this.sound=v.sound;if(typeof v.preview==='boolean')this.preview=v.preview;if(v.tone===true)this.tone++;this.transmit(true);}
@@ -678,6 +745,6 @@ export class RobotEngine{
   this.expireOwner();
   const resumeDistance=this.tracking&&this.pausedRecord?dist(this.pose,this.pausedRecord.points.at(-1)):null;const resumeHeading=resumeDistance!==null?Math.abs(wrap(this.pose.yaw-this.pausedRecord.points.at(-1).yaw)):null;
   const routes=Object.fromEntries(slots.map(k=>[k,this.routes[k]?{points:this.routes[k].points,meters:this.routes[k].points.slice(1).reduce((n,p,i)=>n+dist(p,this.routes[k].points[i]),0)}:null]));
-  return {floorView:this.depthFresh?this.floorView.state(this.now()):null,scene:this.markerless?this.roomScene.state():null,journal:this.markerless?this.journal.state():null,spatial:this.spatialModel.state(),visualLocalization:this.visualMap.state(this.now()),fusion:this.fusion.state(),markerless:this.markerless,localHomeRecoveryReady:this.localHomeRecoveryReady,localMapAction:this.localMapAction,localTracking:!!(this.localInput&&this.now()-this.localInput.at<=POSE_TTL),locationFinder:this.locationFinder.state(this.now()),homeNavigation:this.homeNav.state(this.now()),exploreReady:this.exploreReady,exploration:this.exploration?{meters:this.exploration.meters,steps:this.exploration.steps}:null,lastExplore:this.lastExplore,routeStarts:Object.fromEntries(slots.map(k=>[k,this.tracking&&this.routes[k]?{meters:dist(this.pose,this.routes[k].points[0]),heading:Math.abs(wrap(this.pose.yaw-this.routes[k].points[0].yaw))}:null])),straightCandidates:Object.fromEntries(slots.map(k=>[k,{eligible:!!straightGeometry(this.routes[k]?.points),ready:this.straightReady(k)}])),persistentRequested:this.persistentRequested,mapReady:this.mapReady,persistentFrame:this.persistentFrame,mapConfirmed:this.mapConfirmed,mapInvalidated:this.mapInvalidated,restored:this.restored,liveCellCount:this.grid.cells.size,historicalCellCount:this.historyGrid?.cells.size??0,odometry:this.wheelCalibration.summary(this.connected?this.phone?.rpm:null),live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,rcManual:this.rcManual,rcFrontStop:this.rcFrontStop,rcFrontBlocked:this.rcFrontBlocked,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<BATTERY_TTL?this.phone.voltage:null,batteryAge:this.connected&&Number.isFinite(this.batteryAt)?Math.round(this.now()-this.batteryAt):null,batteryCutoff:this.connected?this.phone.low+.15:null,batteryReady:this.connected&&!this.batteryProblem(),benchRemaining:this.bench?Math.max(0,Math.ceil((this.benchUntil-this.now())/1000)):0,sonarVerified:this.sonarVerified,sonarLive:this.sonarLive,selectedVersion:this.selectedVersion,mapDraft:this.mapDraft?{slot:this.mapDraft.slot,version:this.mapDraft.version,targets:this.mapDraft.targets,points:this.mapDraft.points}:null,versions:this.routeVersions.map(v=>({id:v.id,practice:v.practice||{},routes:Object.fromEntries(slots.map(k=>[k,v.routes[k]?{meters:v.routes[k].points.slice(1).reduce((n,p,i)=>n+dist(p,v.routes[k].points[i]),0)}:null]))})),teachingReady:!this.bench&&!this.locked&&this.armed&&this.teachingHealthy(),nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,depthAge:Number.isFinite(this.depthAt)?Math.max(0,Math.round(this.now()-this.depthAt)):null,pose:this.tracking?this.pose:null,lastKnownPose:this.lastKnownPose,resumeDistance,resumeHeading,resumeReady:this.resumeAtEndpoint,pausedSaveReady:this.pausedSaveReady,poseSpeed:this.poseSpeed,rawPoseSpeed:this.rawPoseSpeed,angularSpeed:this.angularSpeed,lastMotionStop:this.lastMotionStop,speedGovernor:this.speedGovernor,cmd:this.cmd,routes,commissioned:this.commissioned,preview:this.preview,pausedRecord:this.pausedRecord?{slot:this.pausedRecord.slot,version:this.pausedRecord.version,points:this.pausedRecord.points,autoContinue:this.pausedRecord.autoContinue,pauseReason:this.pausedRecord.pauseReason}:null,record:this.record?{slot:this.record.slot,version:this.record.version,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,version:this.run.version,practice:this.run.practice,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,autoLight:this.autoLight,rearLight:this.rearLight,turnLights:this.turnLights,sound:this.sound,...(includeMap?{map:this.displayMap()}: {})};
+  return {scan:this.book?{room:this.book.active,rooms:this.book.names,canAlign:this.localMapReady,canStart:(!this.book.active&&this.localMapReady)||!!(this.persistentFrame===LOCAL_FRAME&&this.mapReady&&this.tracking),stationary:this.recordStationary,...this.layer.summary()}:null,floorView:this.depthFresh?this.floorView.state(this.now()):null,scene:this.markerless?this.roomScene.state():null,journal:this.markerless?this.journal.state():null,spatial:this.spatialModel.state(),visualLocalization:this.visualMap.state(this.now()),fusion:this.fusion.state(),markerless:this.markerless,localHomeRecoveryReady:this.localHomeRecoveryReady,localMapAction:this.localMapAction,localTracking:!!(this.localInput&&this.now()-this.localInput.at<=POSE_TTL),locationFinder:this.locationFinder.state(this.now()),homeNavigation:this.homeNav.state(this.now()),exploreReady:this.exploreReady,exploration:this.exploration?{meters:this.exploration.meters,steps:this.exploration.steps}:null,lastExplore:this.lastExplore,routeStarts:Object.fromEntries(slots.map(k=>[k,this.tracking&&this.routes[k]?{meters:dist(this.pose,this.routes[k].points[0]),heading:Math.abs(wrap(this.pose.yaw-this.routes[k].points[0].yaw))}:null])),straightCandidates:Object.fromEntries(slots.map(k=>[k,{eligible:!!straightGeometry(this.routes[k]?.points),ready:this.straightReady(k)}])),persistentRequested:this.persistentRequested,mapReady:this.mapReady,persistentFrame:this.persistentFrame,mapConfirmed:this.mapConfirmed,mapInvalidated:this.mapInvalidated,restored:this.restored,liveCellCount:this.grid.cells.size,historicalCellCount:this.historyGrid?.cells.size??0,odometry:this.wheelCalibration.summary(this.connected?this.phone?.rpm:null),live:this.live,connected:this.connected,owner:this.owner,armed:this.armed,locked:this.locked,bench:this.bench,rcManual:this.rcManual,rcFrontStop:this.rcFrontStop,rcFrontBlocked:this.rcFrontBlocked,mode:this.mode,status:this.status,location:this.location,phone:this.connected?this.phone:null,sonar:this.connected&&this.now()-this.sonarAt<=SONAR_TTL?this.phone.sonar:null,voltage:this.connected&&this.now()-this.batteryAt<BATTERY_TTL?this.phone.voltage:null,batteryAge:this.connected&&Number.isFinite(this.batteryAt)?Math.round(this.now()-this.batteryAt):null,batteryCutoff:this.connected?this.phone.low+.15:null,batteryReady:this.connected&&!this.batteryProblem(),benchRemaining:this.bench?Math.max(0,Math.ceil((this.benchUntil-this.now())/1000)):0,sonarVerified:this.sonarVerified,sonarLive:this.sonarLive,selectedVersion:this.selectedVersion,mapDraft:this.mapDraft?{slot:this.mapDraft.slot,version:this.mapDraft.version,targets:this.mapDraft.targets,points:this.mapDraft.points}:null,versions:this.routeVersions.map(v=>({id:v.id,practice:v.practice||{},routes:Object.fromEntries(slots.map(k=>[k,v.routes[k]?{meters:v.routes[k].points.slice(1).reduce((n,p,i)=>n+dist(p,v.routes[k].points[i]),0)}:null]))})),teachingReady:!this.bench&&!this.locked&&this.armed&&this.teachingHealthy(),nearSeen:this.nearSeen,tracking:this.tracking,depthFresh:!!this.depthFresh,depthAge:Number.isFinite(this.depthAt)?Math.max(0,Math.round(this.now()-this.depthAt)):null,pose:this.tracking?this.pose:null,lastKnownPose:this.lastKnownPose,resumeDistance,resumeHeading,resumeReady:this.resumeAtEndpoint,pausedSaveReady:this.pausedSaveReady,poseSpeed:this.poseSpeed,rawPoseSpeed:this.rawPoseSpeed,angularSpeed:this.angularSpeed,lastMotionStop:this.lastMotionStop,speedGovernor:this.speedGovernor,cmd:this.cmd,routes,commissioned:this.commissioned,preview:this.preview,pausedRecord:this.pausedRecord?{slot:this.pausedRecord.slot,version:this.pausedRecord.version,points:this.pausedRecord.points,autoContinue:this.pausedRecord.autoContinue,pauseReason:this.pausedRecord.pauseReason}:null,record:this.record?{slot:this.record.slot,version:this.record.version,points:this.record.points}:null,mission:this.run?{slot:this.run.slot,version:this.run.version,practice:this.run.practice,index:this.run.index,total:this.run.points.length}:null,planned:this.planned,radius:this.grid.radius,cell:CELL,mapVersion:this.mapVersion,light:this.light,autoLight:this.autoLight,rearLight:this.rearLight,turnLights:this.turnLights,sound:this.sound,...(includeMap?{map:this.displayMap()}: {})};
  }
 }

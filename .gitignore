@@ -29,3 +29,7 @@ private-sensor-trace-*.jsonl
 *.drive-local-v1*
 live-routes.json*
 phone-key.txt
+
+# Local room scans and private recovery
+room-scans/
+*.survey*

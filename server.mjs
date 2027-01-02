@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {WebSocketServer,WebSocket} from 'ws';
+import {RoomBook,installSeed} from './room-book.mjs';
 import {RobotEngine} from './engine.mjs';
 import {SensorTrace} from './sensor-trace.mjs';
 import {Simulator} from './simulator.mjs';
@@ -20,8 +21,11 @@ if(!/^[0-9a-f]{48}$/.test(key))throw Error('Invalid private pairing key');
 if(!fs.existsSync(keyFile))fs.writeFileSync(keyFile,key+'\n',{mode:0o600,flag:'wx'});
 const pin=process.env.MG_PIN||String(crypto.randomInt(100,1000)),cookie=crypto.randomBytes(32).toString('hex');
 let bot=null,simulator=null,frame=null,frameAt=0,frameSeq=0;
-const trace=!sim&&args.includes('--trace-sensors')?new SensorTrace(path.join(data,'private-sensor-trace-'+Date.now()+'.jsonl')):null;
-const engine=new RobotEngine({live:!sim,store:sim?null:new RouteStore(path.join(data,'live-routes.json')),send:c=>{
+const detailed=args.includes('--free-scan');
+const trace=!sim&&args.includes('--trace-sensors')?new SensorTrace(path.join(data,'private-sensor-trace-'+Date.now()+'.jsonl'),detailed?{detailed:true,maxBytes:256_000_000}:{}):null;
+const book=!sim&&args.includes('--free-scan')?new RoomBook(data):null;
+if(book)installSeed(book,path.join(root,'recovered.survey'));
+const engine=new RobotEngine({live:!sim,book,store:sim?null:new RouteStore(path.join(data,'live-routes.json')),send:c=>{
  trace?.command(c);
  if(sim)simulator?.command(c);
  else if(bot?.readyState===WebSocket.OPEN){if(bot.bufferedAmount>16384){bot.terminate();return;}bot.send(JSON.stringify(c));}
@@ -35,6 +39,10 @@ const attempts=new Map();
 let failedLogins=0;
 function dispatch(a,id,v){
  switch(a){
+ case 'open-room':return engine.switchRoom(id,v.room);
+ case 'align-scan':return engine.alignScan(id,v.room,v.segment,v.index,v.confirmed);
+ case 'fresh-scan':if(!book||!v.room||book.active!==v.room||v.confirmed!==true)throw Error('Select a room first.');return engine.startRoom(id,true);
+ case 'scan-pin':return engine.saveScanPin(id,v.room,v.segment,v.index);
  case 'local-home-recover':return engine.recoverAtOriginalHome(id,v.confirmed);case 'local-map':return engine.confirmLocalMap(id,v.kind);case 'confirm-map':return engine.confirmMap(id,v.teachFromHome===true);case 'claim':return engine.claim(id);case 'heartbeat':return engine.heartbeat(id);case 'release-owner':return engine.releaseOwner(id);
  case 'arm':return engine.arm(id,v.mode,v.checks);case 'start-drive':return engine.startDrive(id,v.checks,v.mode);case 'reset':return engine.reset(id);case 'stop':return engine.stop();
  case 'finish-manual':return engine.finishManual(id);case 'geometry':return engine.setGeometry(id,v.radius);case 'manual':return engine.manual(id,v.l,v.r,v.seq);case 'release':return engine.release(id,v.seq);
@@ -60,9 +68,10 @@ const server=http.createServer(async(req,res)=>{
    attempts.delete(req.socket.remoteAddress);send(res,200,{ok:true},{'Set-Cookie':'mg_session='+cookie+'; HttpOnly; SameSite=Strict; Path=/'});return;
   }
   if(!auth(req)){send(res,401,{error:'Enter access code'});return;}
-  if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
-  if(req.method==='GET'&&u.pathname==='/api/room'){send(res,200,{revision:engine.roomScene.revision,points:engine.markerless?engine.roomScene.points():[]});return;}
-  if(req.method==='GET'&&u.pathname==='/api/spatial'){send(res,200,{revision:engine.spatialModel.revision,points:engine.spatialModel.points()});return;}
+  if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);if(state.scan&&trace)state.scan.log=trace.failed?'failed':trace.closed?'full':'recording';send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
+  if(req.method==='GET'&&u.pathname==='/api/survey'&&book){send(res,200,{room:book.active,...engine.layer.view()});return;}
+  if(req.method==='GET'&&u.pathname==='/api/room'){send(res,200,{room:book?.active,revision:engine.roomScene.revision,points:engine.markerless?engine.roomScene.points():[]});return;}
+  if(req.method==='GET'&&u.pathname==='/api/spatial'){send(res,200,{room:book?.active,revision:engine.spatialModel.revision,points:engine.spatialModel.points()});return;}
   if(req.method==='GET'&&u.pathname==='/api/camera'){if(!frame||Date.now()-frameAt>2000){res.writeHead(404);res.end();return;}res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(frame);return;}
   if(req.method==='POST'&&u.pathname==='/api/action'){const {action,id,...v}=await read(req);dispatch(action,id,v);send(res,200,{ok:true});return;}
   send(res,404,{error:'Not found'});
@@ -78,7 +87,7 @@ wss.on('connection',ws=>{
  let alive=true;ws.on('pong',()=>alive=true);const ping=setInterval(()=>{if(!alive){ws.terminate();return;}alive=false;ws.ping();},4000);
  ws.on('message',(data,binary)=>{
   if(binary){if(data.length>300&&data.length<300000&&data[0]===255&&data[1]===216&&data.at(-2)===255&&data.at(-1)===217){frame=Buffer.from(data);frameAt=Date.now();frameSeq++;}return;}
-  try{const v=JSON.parse(data.toString());if(v.type==='telemetry'){trace?.sample(v);engine.report(v);}}
+  try{const v=JSON.parse(data.toString());if(v.type==='telemetry'){engine.report(v);trace?.sample(v,book?{room:book.active,transform:engine.mapReady?engine.localTransform:null,located:!!(engine.tracking&&engine.mapReady&&engine.localTransform),mode:engine.mode}:null);}}
   catch(e){console.warn('Invalid phone message; closing link.');ws.terminate();}
  });
  ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearInterval(ping);if(bot===ws){bot=null;frame=null;engine.disconnect();trace?.event('disconnect');console.log('Robot link disconnected.');}});

@@ -25,6 +25,109 @@ function trackingHelp(){
  if(s.persistentRequested&&!s.persistentFrame)return 'Show the fixed, printed home marker to the robot phone camera.';
  return ({'camera-insufficient_light':'Too dark — switch on room lights.','camera-insufficient_features':'Camera needs textured objects — avoid reflections or blank walls.','camera-excessive_motion':'Robot moved too fast for tracking — stop and wait.','camera-camera_unavailable':'Phone camera unavailable — keep RoboRoute foreground.','anchor-paused':'Waiting for original map anchor to relocalize — face previously observed area.','anchor-stopped':'Original map anchor lost — route cannot safely continue.','camera-angle':'Mount phone facing forward, not steeply down.','floor-recovering':'Recovering floor plane — keep the robot stationary. Draft kept.','lens-height-mismatch':'Floor plane no longer agrees with lens height. Keep the robot on the same level floor; on the robot phone use Recheck floor if it persists.','camera-exception':'Camera tracking error — check phone app.','landmark-waiting':'Show the fixed home marker.','landmark-checking':'Hold still while the home marker is verified.','landmark-anchor-paused':'Home anchor paused — wait while stationary.','landmark-shifted':'Home marker moved — restore it to the original mount and reset tracking.','landmark-anchor-lost':'Home anchor lost — reset tracking at the fixed marker.'}[r]||'Tracking unavailable — stop and face a well-lit, previously observed area. Keep phone mounted; do not reset tracking.');
 }
+let scanData=null,scanBusy=false,scanAt=-Infinity,scanRoom,scanPicking='',scanChoice=null;
+async function updateSurvey(){
+ const q=s.scan;
+ if(!q?.room||scanBusy||scanData?.revision===q.revision||performance.now()-scanAt<500)return;
+ scanBusy=true;scanAt=performance.now();
+ try{
+  const data=await req('/api/survey');
+  if(data.room===s?.scan?.room){scanData=data;draw();}
+ }catch(e){error(e);}finally{scanBusy=false;}
+}
+function renderSurvey(available,frontWarning,ready,profile){
+ const q=s.scan,located=!!(s.mapConfirmed&&s.mapReady&&s.tracking);
+ if(scanRoom!==q.room){
+  scanRoom=q.room;scanData=null;scanPicking='';scanChoice=null;scanAt=-Infinity;
+  mapTransform=null;sceneRevision=spatialRevision=-1;scenePoints=[];spatialPoints=[];view3d=false;
+  const list=$('roomList');list.replaceChildren();
+  for(const name of q.rooms){
+   const date=new Date(Number(name.split('-')[1]));
+   const o=document.createElement('option');o.value=name;o.textContent='Scan · '+date.toLocaleString();list.appendChild(o);
+  }
+  list.value=q.room||'';
+ }
+ if(s.armed||view3d||pointPicking||mapEditing||(scanPicking==='align'&&located)){scanPicking='';scanChoice=null;}
+ const parked=available&&!s.armed&&s.mode==='idle'&&!s.mapDraft&&!mapEditing&&!pointPicking&&!view3d;
+ const canSelect=parked&&!!scanData?.tracks.length&&!q.error;
+ $('scanTools').hidden=false;$('roomList').hidden=q.rooms.length<2;$('roomList').disabled=!parked;
+ $('scanStats').textContent=q.error?'Scan storage error. Stop and check your Mac.':q.limit?'Scan full. Stop and start a separate scan.':q.metres.toFixed(2)+' m recorded · '+q.positions+' positions · '+q.ranges+' sonar points'+(q.log&&q.log!=='recording'?' · Raw log '+q.log:'');
+ $('scanStats').className=q.error||q.limit?'warning':'';
+ $('pickScanHome').hidden=!q.positions;$('pickScanHome').disabled=!canSelect;
+ $('pickScanHome').textContent=scanPicking==='pin'?'Cancel pin':'Pin Home on path';
+ $('alignScan').hidden=!q.positions||!!s.persistentFrame;
+ $('alignScan').disabled=!canSelect||!q.canAlign;
+ $('alignScan').textContent=scanPicking==='align'?'Cancel alignment':'Match position';
+ $('freshScan').hidden=!q.room||!!s.persistentFrame;$('freshScan').disabled=!parked||!q.canAlign;
+ $('alignFirst').hidden=!scanPicking;$('alignFirst').disabled=!canSelect;
+ $('alignFirst').textContent=scanPicking==='align'?'Use first position':'Pin first position';
+ $('confirmMap').hidden=s.localMapAction!=='restore';$('recoverHome').hidden=true;
+ $('findStatus').hidden=true;$('markerHelp').hidden=true;
+ $('mapTitle').textContent='Room scan';$('mapState').textContent=q.error?'Storage error':located?'Adding to this room':q.room?'Saved scan':'New room';
+ $('mapNote').textContent=view3d?'Drag to rotate measured surfaces.':scanPicking?'Click a point on the blue path. The arrow shows the recorded direction.':'Blue path · amber dots are approximate sonar returns. Gaps stay open.';
+ $('map').classList.toggle('planning',!!scanPicking||mapEditing||pointPicking);
+ $('setHome').disabled=!(parked&&located&&q.stationary);
+ $('rcManual').textContent=s.rcManual?(located?'Scanning · use arrows':'Tracking paused'):'Drive & scan';
+ $('rcManual').disabled ||= !q.canStart||!!scanPicking||q.error||q.limit;
+ if(!profile?.targets?.home)$('mapHomeInfo').textContent='Pin Home whenever you’re ready';
+ $('survey').parentElement.hidden=!s.homeNavigation?.active&&!(located&&s.depthFresh);
+ if(!s.depthFresh&&!s.homeNavigation?.active)$('surveyStats').textContent=q.positions?'Path saved · waiting for verified floor to plan routes':'Manual scans save automatically. Home is optional.';
+ if(!s.homeNavigation?.active&&s.depthFresh)$('survey').textContent='Auto scan';
+ if(!s.depthFresh&&q.positions&&!s.scene?.count&&!s.spatial?.count)$('sceneState').textContent='Path and sonar';
+ if(!s.mapConfirmed&&s.localMapAction!=='restore')$('mapState').textContent=q.room?'Saved scan':'Start anywhere';
+ if(!located)$('placeState').textContent=q.room?'Unmatched':'Start anywhere';
+ if(!located||!s.depthFresh)$('pointInfo').textContent='Path and sonar are saved separately. Route planning needs verified floor.';
+ if(!s.homeNavigation?.active&&s.mode==='idle'){
+  $('nextStep').textContent=q.error||q.limit?$('scanStats').textContent:!s.connected?'Connect the robot phone.':s.phone?.bumper||s.phone?.localStop||!ready?$('phoneReady').textContent:
+  s.mapInvalidated?'Tracking interrupted. Restart phone tracking, then match a saved position.':
+  scanPicking?$('mapNote').textContent:
+  !s.markerless?'Enable persistent mapping in the phone app.':
+  located||!q.room&&q.canStart?frontWarning||(s.rcManual?'Use the arrows. Finish drive when parked.':'Drive & scan records from your current position.'):
+  s.localMapAction==='restore'?'Verify the purple position and confirm location.':
+  q.canAlign&&q.room?'Match position at a known spot on this path, or start a separate scan.':'Wait for stable camera tracking while parked.';
+ }
+ void updateSurvey();
+}
+function selectScanPoint(kind){
+ scanPicking=scanPicking===kind?'':kind;scanChoice=null;pointPicking=false;view3d=false;render();
+}
+async function saveScanPoint(segment,index,kind){
+ const room=s.scan.room,p=segment===null?s.pose:scanData?.tracks[segment]?.[index];
+ if(!p||!room||mapBusy)return;
+ mapBusy=true;scanChoice=p;draw();
+ try{
+  if(!(await mapIdle())||room!==s.scan.room)return;
+  const align=kind==='align';
+  const heading=['right','down-right','down','down-left','left','up-left','up','up-right'][(8+Math.round(p.yaw*4/Math.PI))%8];
+  const question=align?'Confirm only when parked at this exact recorded spot, facing the same direction. On the map the arrow points '+heading+'. If unsure, cancel and choose Separate scan.':'Save this position as Home? Existing observations stay in place. No motion starts.';
+  if(await ask(align?'Match this position':'Save Home',question,align?'Same spot and direction':'Save Home')){
+   if(await action(align?'align-scan':'scan-pin',{room,segment,index,confirmed:true}))scanPicking='';
+  }
+ }finally{scanChoice=null;mapBusy=false;await poll();}
+}
+$('pickScanHome').onclick=()=>selectScanPoint('pin');
+$('alignScan').onclick=()=>selectScanPoint('align');
+$('alignFirst').onclick=()=>saveScanPoint(0,0,scanPicking);
+$('roomList').onchange=async e=>{
+ const room=e.target.value;e.target.value=s.scan.room;
+ if(await mapIdle()&&await action('open-room',{room}))await poll();
+};
+$('freshScan').onclick=async()=>{
+ const room=s.scan.room;
+ if(await mapIdle()&&await ask('Start a separate scan','The current scan stays in your list. This creates a different room without Home.','Separate scan')){
+  if(await action('fresh-scan',{room,confirmed:true}))await poll();
+ }
+};
+function pickOnSurvey(e){
+ const m=mapTransform,b=$('map').getBoundingClientRect();
+ if(!m||!scanData||mapBusy||!b.width||!b.height)return;
+ const x=((e.clientX-b.left)*m.w/b.width-m.w/2)/m.k+m.x,z=((e.clientY-b.top)*m.h/b.height-m.h/2)/m.k+m.z;
+ let best=.22,hit;
+ scanData.tracks.forEach((a,i)=>a.forEach((p,j)=>{const d=Math.hypot(p.x-x,p.z-z);if(d<best){best=d;hit=[i,j];}}));
+ if(hit)return saveScanPoint(...hit,scanPicking);
+ error(Error('Choose a point closer to the blue line.'));
+}
+
 function render(){
  $('login').hidden=true;$('main').hidden=false;$('mode').textContent=s.live?'LIVE':'SIMULATION';$('link').textContent=s.connected?'● Robot connected':'○ Phone offline';$('armed').textContent=s.locked?'Stop latched':s.bench?'Bench test · '+s.benchRemaining+'s':s.mode==='floor-check'?'Braking test':['exploring','surveying'].includes(s.mode)?'Mapping · supervised':s.mode==='point-navigation'?'Navigating · supervised':s.armed?(s.rcManual?'Direct RC ready · 80% max':'Protected delivery mode'):'Disarmed';$('status').textContent=s.status;
  $('sonar').textContent=s.sonar==null?'—':Math.round(s.sonar)+' cm';$('battery').textContent=s.voltage==null?'—':s.voltage.toFixed(2)+' V';$('batteryDetail').textContent=s.batteryCutoff==null?'Waiting for voltage':(s.batteryReady?'Ready':s.voltage==null?'Stale':'Low')+' · cutoff '+s.batteryCutoff.toFixed(2)+' V'+(s.batteryAge==null?'':' · '+s.batteryAge+' ms');$('rpm').textContent=s.phone?.rpm?.map(Math.round).join(' / ')||'—';$('tracking').textContent=s.tracking?'Tracking':s.fusion?.status==='estimated-only'?'Estimated only':'Unavailable';$('tracking').title=trackingHelp();$('depth').textContent=s.depthFresh?'Live':({'floor-recovering':'Floor recheck in progress','floor-not-recognized':'Floor not recognized','waiting-fresh-depth':'Waiting for new depth','sparse-depth':'Too few valid points','confidence-mismatch':'Depth confidence mismatch','tracking-lost':'Tracking lost','unsupported':'Unsupported','depth-error':'Depth error'}[s.phone?.depthState]||'Unavailable');$('phoneBattery').textContent=s.phone?.phoneBattery==null?'—':Math.round(s.phone.phoneBattery)+'%';$('mapState').textContent=s.tracking?(s.live?'AR session active':'Simulated map'):'Tracking unavailable';
@@ -131,7 +234,7 @@ function render(){
  const st=nav.stats||find.savedStats;$('surveyStats').textContent=active?active.kind==='survey'?'Scanning · '+active.meters.toFixed(1)+' m · '+active.steps+' frontiers · '+(st?.floorM2||0).toFixed(1)+' m² observed floor':'Navigating · '+active.meters.toFixed(1)+' m · '+active.replans+' path updates':st?(st.floorM2.toFixed(1)+' m² mapped (includes legacy tracks) · '+st.obstacleM2.toFixed(1)+' m² observed obstacles · '+profile.radius+' m radius'+(!s.mapReady?' · saved — awaiting location':' · auto-saving')):s.markerless?'Create or restore the map first.':'Confirm Home to begin mapping.';
  const trail=s.journal;
  $('lapStatus').textContent=!trail?'':trail.failed?'Path storage failed. Stop and check Mac storage.':trail.truncated?'Path limit reached. Incomplete lap.':trail.segments.length?trail.meters.toFixed(1)+' m tracked'+(trail.gaps?' · '+trail.gaps+' tracking gap(s) · incomplete':trail.latestClosed?' · Closed lap saved':trail.recording?' · Recording path':' · Partial path saved'):'';
- $('finishLap').hidden=!trail?.recording;
+ $('finishLap').hidden=!trail?.recording&&!(s.scan&&s.rcManual);
  $('finishLap').disabled=!o||!!held.size||!!s.cmd.l||!!s.cmd.r||s.mode!=='idle';
  $('repeatLap').hidden=!trail?.closed;
  $('repeatLap').disabled=!(canMap&&nav.ready&&nav.localClear&&nav.lapReady);
@@ -155,6 +258,7 @@ function render(){
  if(s.markerless&&view3d)$('mapNote').textContent='Drag to rotate. Colour shows estimated surfaces. Drive planning uses measured floor only.';
  if(active||!canMap)pointPicking=false;
  $('map').classList.toggle('planning',mapEditing||pointPicking);
+ if(s.scan)renderSurvey(available,frontWarning,ready,profile);
  draw();
 }
 function renderLibrary(){
@@ -182,8 +286,11 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
  let pts=map.map(a=>({x:(a[0]+.5)*cell,z:(a[1]+.5)*cell}));if(s.markerless&&!s.armed&&!pointPicking&&!mapEditing&&scenePoints.length){
   for(const [x,y,z] of scenePoints)if(y>.15&&y<2.2)pts.push({x,z});
  }
+ if(scanData){for(const a of scanData.tracks)pts.push(...a);for(const [x,z] of scanData.echoes)pts.push({x,z});}
  for(const seg of s.journal?.segments||[])pts.push(...seg);for(const r of Object.values(s.routes))if(r)pts.push(...r.points);if(s.record)pts.push(...s.record.points);if(s.pausedRecord)pts.push(...s.pausedRecord.points);if(s.mapDraft)pts.push(...s.mapDraft.points);if(s.pose||s.lastKnownPose)pts.push(s.pose||s.lastKnownPose);const nav=s.homeNavigation||{},profile=nav.profile||s.locationFinder?.savedProfile;if(profile){pts.push(profile.origin);for(const p of Object.values(profile.targets))if(p)pts.push(p);}if(!pts.length){mapTransform=null;ctx.fillStyle='#a9bdcc';ctx.font='18px system-ui';ctx.textAlign='center';ctx.fillText('Waiting for spatial data',w/2,h/2);return;}
- const minX=Math.min(...pts.map(p=>p.x))-.4,maxX=Math.max(...pts.map(p=>p.x))+.4,minZ=Math.min(...pts.map(p=>p.z))-.4,maxZ=Math.max(...pts.map(p=>p.z))+.4,k=Math.min(w/(maxX-minX),h/(maxZ-minZ)),tx=x=>(x-(minX+maxX)/2)*k+w/2,tz=z=>(z-(minZ+maxZ)/2)*k+h/2;mapTransform={w,h,k,x:(minX+maxX)/2,z:(minZ+maxZ)/2};
+ let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+ for(const p of pts){minX=Math.min(minX,p.x-.48);maxX=Math.max(maxX,p.x+.48);minZ=Math.min(minZ,p.z-.48);maxZ=Math.max(maxZ,p.z+.48);}
+ const k=Math.min(w/(maxX-minX),h/(maxZ-minZ)),tx=x=>(x-(minX+maxX)/2)*k+w/2,tz=z=>(z-(minZ+maxZ)/2)*k+h/2;mapTransform={w,h,k,x:(minX+maxX)/2,z:(minZ+maxZ)/2};
  if(s.markerless&&!s.armed&&!pointPicking&&!mapEditing&&scenePoints.length){
   ctx.fillStyle='#8d9da858';const size=Math.max(1,k*.07);
   for(const [x,y,z] of scenePoints)if(y>.15&&y<2.2)ctx.fillRect(tx(x)-size/2,tz(z)-size/2,size,size);
@@ -193,7 +300,19 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
  for(const [i,j] of nav.risk||[]){ctx.fillStyle='#e9a04d70';ctx.fillRect(tx(i*cell),tz(j*cell),cell*k+.3,cell*k+.3);}
  function line(points,color,width){if(!points?.length)return;ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin='round';points.forEach((p,i)=>i?ctx.lineTo(tx(p.x),tz(p.z)):ctx.moveTo(tx(p.x),tz(p.z)));ctx.stroke();}
  for(const [slot,r] of Object.entries(s.routes)){if(r){line(r.points,slot==='kitchen'?'#55aaff':'#ca9aff',3);const start=r.points[0];ctx.fillStyle='#50d7ad';ctx.beginPath();ctx.arc(tx(start.x),tz(start.z),6,0,2*Math.PI);ctx.fill();ctx.font='bold 14px system-ui';ctx.textAlign='left';ctx.fillText('Start · '+(slot==='kitchen'?'Living room':'Kitchen'),tx(start.x)+9,tz(start.z)-9);ctx.save();ctx.translate(tx(start.x),tz(start.z));ctx.rotate(start.yaw);ctx.strokeStyle='#50d7ad';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(17,0);ctx.stroke();ctx.restore();let p=r.points.at(-1);ctx.fillStyle='#f4fbff';ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),6,0,2*Math.PI);ctx.fill();ctx.font='bold 14px system-ui';ctx.textAlign='left';ctx.fillText(slot==='kitchen'?'Kitchen':'Living room',tx(p.x)+9,tz(p.z)-9);}}
- for(const seg of s.journal?.segments||[])line(seg,'#f3ba63',3);
+ if(scanData){
+  ctx.fillStyle='#f7b950bd';for(const [x,z] of scanData.echoes){ctx.beginPath();ctx.arc(tx(x),tz(z),3.5,0,Math.PI*2);ctx.fill();}
+  for(const a of scanData.tracks){
+   line(a,'#51b3ff',4);ctx.fillStyle='#97d6ff';
+   for(const p of [a[0],a.at(-1)]){ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),5,0,Math.PI*2);ctx.fill();}
+  }
+  const first=scanData.tracks[0]?.[0];
+  if(first){ctx.fillStyle='#c2e4ff';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillText('First',tx(first.x),tz(first.z)+20);}
+  if(scanChoice||scanPicking==='align'&&first){
+   const p=scanChoice||first;
+   ctx.save();ctx.translate(tx(p.x),tz(p.z));ctx.rotate(p.yaw);ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-10,0);ctx.lineTo(20,0);ctx.lineTo(11,-8);ctx.moveTo(20,0);ctx.lineTo(11,8);ctx.stroke();ctx.restore();
+  }
+ }else for(const seg of s.journal?.segments||[])line(seg,'#f3ba63',3);
  line(s.record?.points||s.pausedRecord?.points,'#ffc777',3);line(s.planned,'#53e6a8',4);line(s.mapDraft?.points,'#ffc777',4);line(nav.preview?.path,'#53e6a8',3);
  if(profile)for(const [name,p] of Object.entries(profile.targets)){if(!p)continue;ctx.fillStyle=name==='home'?'#50d7ad':'#67b8ff';ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),6,0,Math.PI*2);ctx.fill();ctx.font='bold 14px system-ui';ctx.textAlign='left';ctx.fillText(name==='home'?'Home':'Kitchen',tx(p.x)+8,tz(p.z)-8);}
  if(nav.preview?.target){const p=nav.preview.target;ctx.strokeStyle='#fefefe';ctx.lineWidth=2;ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),8,0,Math.PI*2);ctx.stroke();}
@@ -227,10 +346,10 @@ async function mapIdle(){if(!own()&&!(await action('claim')))return false;if(s?.
  $('surveyRadius').onchange=async()=>{const radius=Number($('surveyRadius').value);if(await mapIdle()&&await action('map-radius',{radius}))await poll();};
  $('survey').onclick=async()=>{if(s?.homeNavigation?.active){await action('map-stop');await poll();}else await mapRun(null,true);};
  $('pointMode').onclick=async()=>{if(pointPicking){pointPicking=false;render();return;}if(await mapIdle()){pointPicking=true;render();}};
- $('setHome').onclick=async()=>{if(await mapIdle()&&await ask('Set Home here','Use the stationary robot’s current verified position as Home and center of the survey. Existing recorded routes are unchanged.','Set Home')){await action('map-home');await poll();}};
+ $('setHome').onclick=async()=>{if(s?.scan)return saveScanPoint(null,null,'pin');if(await mapIdle()&&await ask('Set Home here','Use the stationary robot’s current verified position as Home and center of the survey. Existing recorded routes are unchanged.','Set Home')){await action('map-home');await poll();}};
  $('goPoint').onclick=()=>mapRun(null,false);$('mapKitchen').onclick=()=>mapRun('kitchen');$('mapHome').onclick=()=>mapRun('home');
  $('pinKitchen').onclick=async()=>{if(await action('map-pin',{name:'kitchen'}))await poll();};$('pinHome').onclick=async()=>{if(await action('map-pin',{name:'home'}))await poll();};
- $('map').onclick=async e=>{if(pointPicking&&mapTransform&&own()&&!mapBusy){const b=$('map').getBoundingClientRect(),m=mapTransform,point={x:((e.clientX-b.left)*m.w/b.width-m.w/2)/m.k+m.x,z:((e.clientY-b.top)*m.h/b.height-m.h/2)/m.k+m.z};mapBusy=true;try{if(await action('map-target',{target:point})){pointPicking=false;await poll();}}finally{mapBusy=false;}return;}if(!mapEditing||mapBusy||!mapTransform||!s?.depthFresh||!own())return;const b=$('map').getBoundingClientRect(),m=mapTransform,point={x:( (e.clientX-b.left)*m.w/b.width-m.w/2)/m.k+m.x,z:((e.clientY-b.top)*m.h/b.height-m.h/2)/m.k+m.z};mapBusy=true;try{if(await action('plan-map',{slot:$('slot').value,targets:[...(s?.mapDraft?.targets||[]),point]}))await poll();}finally{mapBusy=false;}};
+ $('map').onclick=async e=>{if(scanPicking)return pickOnSurvey(e);if(pointPicking&&mapTransform&&own()&&!mapBusy){const b=$('map').getBoundingClientRect(),m=mapTransform,point={x:((e.clientX-b.left)*m.w/b.width-m.w/2)/m.k+m.x,z:((e.clientY-b.top)*m.h/b.height-m.h/2)/m.k+m.z};mapBusy=true;try{if(await action('map-target',{target:point})){pointPicking=false;await poll();}}finally{mapBusy=false;}return;}if(!mapEditing||mapBusy||!mapTransform||!s?.depthFresh||!own())return;const b=$('map').getBoundingClientRect(),m=mapTransform,point={x:( (e.clientX-b.left)*m.w/b.width-m.w/2)/m.k+m.x,z:((e.clientY-b.top)*m.h/b.height-m.h/2)/m.k+m.z};mapBusy=true;try{if(await action('plan-map',{slot:$('slot').value,targets:[...(s?.mapDraft?.targets||[]),point]}))await poll();}finally{mapBusy=false;}};
 $('saveMap').onclick=async()=>{if(await action('save-map')){mapEditing=false;await poll();}};
 $('discardMap').onclick=async()=>{if(await action('discard-map')){mapEditing=false;await poll();}};
 function checks(){const pre=$('preflight').checked,clearArea=$('clearArea').checked;return {physical:$('physical').checked,lifted:$('lifted').checked,direction:pre,stop:pre,loss:pre,sonar:pre,clearArea,clear:clearArea&&$('brake').checked};}
@@ -336,12 +455,12 @@ window.addEventListener('pagehide',suspend);window.addEventListener('blur',()=>c
 
 async function loadScene(){
  sceneBusy=true;sceneAt=performance.now();
- try{const r=await req('/api/room');if(s?.markerless&&s.scene?.count){scenePoints=r.points;sceneRevision=r.revision;if(view3d)drawSpatial();}}
+ try{const r=await req('/api/room');if(s?.markerless&&s.scene?.count&&r.room===s.scan?.room){scenePoints=r.points;sceneRevision=r.revision;if(view3d)drawSpatial();}}
  catch(e){error(e);}finally{sceneBusy=false;}
 }
 async function refreshSpatial(){
  if(!view3d||spatialBusy)return;
- if(!scenePoints.length&&spatialRevision!==s.spatial?.revision){spatialBusy=true;try{const res=await req('/api/spatial');spatialRevision=res.revision;spatialPoints=res.points;}catch(e){error(e);}finally{spatialBusy=false;}}
+ if(!scenePoints.length&&spatialRevision!==s.spatial?.revision){spatialBusy=true;try{const res=await req('/api/spatial');if(res.room!==s.scan?.room)return;spatialRevision=res.revision;spatialPoints=res.points;}catch(e){error(e);}finally{spatialBusy=false;}}
  drawSpatial();
 }
 function drawSpatial(){
