@@ -33,6 +33,7 @@ function render(){
  const last=s.lastMotionStop;
  $('motionMetrics').textContent=s.tracking?'Camera '+Number(s.poseSpeed||0).toFixed(2)+' m/s · turn '+Math.round((s.angularSpeed||0)*180/Math.PI)+'°/s':'Tracking unavailable';
  if(s.phone?.floorSource&&s.phone.floorSource!=='waiting')$('motionMetrics').textContent+=' · Floor: '+(s.phone.floorSource==='measured-raw-depth'?'Measured raw depth':'Tracked plane');
+ if(s.floorView?.frames)$('motionMetrics').textContent+=' · Closest consistent floor (left / middle / right) '+s.floorView.cm.map(v=>v==null?'—':v+' cm').join(' / ');
  if(s.phone?.phoneModel)$('hardware').textContent=s.phone.phoneModel+' · '+$('hardware').textContent;
  if(s.visualLocalization?.keyframes)$('motionMetrics').textContent+=' · '+s.visualLocalization.keyframes+' remembered camera views';
  if(s.fusion?.imuFresh)$('motionMetrics').textContent+=' · IMU live'+(s.fusion.gyroCalibrated?' · heading calibrated':'');
@@ -115,14 +116,13 @@ function render(){
  }
  $('view3d').disabled=!(s.spatial?.count>0||colored);
  if($('view3d').disabled)view3d=false;
- if(pointPicking||mapEditing||active)view3d=false;
+ if(pointPicking||mapEditing||active||s.armed)view3d=false;
  $('view3d').textContent=view3d?'2D map':'3D room';
  $('view3d').setAttribute('aria-pressed',String(view3d));
  $('view3d').hidden=!s.markerless||$('view3d').disabled;
- $('view3d').disabled=!!active||s.armed;
- if(s.armed)view3d=false;
+ $('view3d').disabled=!!active||s.armed||pointPicking||mapEditing;
  $('map').hidden=view3d;$('spatialView').hidden=!view3d;
- if(view3d&&(spatialRevision!==s.spatial?.revision||!spatialPoints.length)&&!scenePoints.length)void refreshSpatial();
+ if(view3d&&spatialRevision!==s.spatial?.revision&&!scenePoints.length)void refreshSpatial();
 
  const canMap=mapReady&&available&&idle&&s.tracking&&!s.bench&&!held.size&&!s.cmd.l&&!s.cmd.r&&(!s.armed||s.rcManual&&o)&&!mapEditing&&!s.mapDraft;
  $('surveyRadius').disabled=!(canMap&&profile&&!active);if(profile&&document.activeElement!==$('surveyRadius'))$('surveyRadius').value=String(profile.radius);
@@ -141,14 +141,17 @@ function render(){
  $('goPoint').disabled=!(canMap&&nav.preview&&nav.ready&&nav.localClear);
  $('pinKitchen').disabled=$('pinHome').disabled=!(canMap&&nav.preview);
  $('mapKitchen').disabled=!(canMap&&nav.ready&&nav.localClear&&profile?.targets.kitchen);
- $('mapHome').disabled=!(canMap&&nav.ready&&nav.localClear&&profile?.targets.home);
+ const home=profile?.targets?.home;
+ const homeDist=home&&s.pose?Math.hypot(home.x-s.pose.x,home.z-s.pose.z):Infinity;
+ $('mapHome').disabled=!(canMap&&nav.ready&&nav.localClear&&home&&homeDist>=.25);
  $('mapKitchenInfo').textContent=profile?.targets.kitchen?'Saved map pin · plan from current position':'Choose and save Kitchen on the map';
- $('mapHomeInfo').textContent=profile?.targets.home?'Saved Home pin · plan from current position':'Create or restore Home map first';
+ $('mapHomeInfo').textContent=homeDist<.16?'At Home':homeDist<.25?'Already near Home':profile?.targets.home?'Saved Home pin · plan from current position':'Create or restore Home map first';
  $('pointInfo').textContent=pointPicking?'Click observed floor to preview a route. No movement until you confirm Go.':nav.preview?'Green path is a plan; live clearance is checked as the robot moves.':!profile?'Create or restore the Home map first.':!s.phone?.mapNavigationSupported?'Matched Pilot phone build required.':!nav.localClear?(s.mapReady?'Continuous mapping is on. Use Drive & map to reveal nearby floor; Continue scan unlocks with verified clearance.':'Saved map stays intact while locating the robot.'):nav.last?.reason||'Choose a destination or scan more floor.';
  $('navInfo').textContent=active?s.status:'No manual route required. Select a map pin to navigate.';
  if(s.markerless&&!pointPicking&&!nav.preview&&!active&&s.tracking&&profile&&!nav.localClear){
   $('pointInfo').textContent=coverage?.blocked?'An obstacle is close to the robot.':coverage?.total&&s.depthFresh?'The camera has not verified all the floor around the wheels. Return Home is paused.':'Waiting for measured floor. The coloured room view alone cannot guide driving.';
  }
+ if(s.markerless&&scenePoints.length&&!view3d&&!s.armed&&!pointPicking&&!mapEditing)$('mapNote').textContent='Grey details are estimated surfaces. Only verified floor can be used for driving.';
  if(s.markerless&&view3d)$('mapNote').textContent='Drag to rotate. Colour shows estimated surfaces. Drive planning uses measured floor only.';
  if(active||!canMap)pointPicking=false;
  $('map').classList.toggle('planning',mapEditing||pointPicking);
@@ -176,12 +179,12 @@ function renderLibrary(){
 function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cell=s.cell;
  ctx.fillStyle='#0d1923';ctx.fillRect(0,0,w,h);
  for(let x=0;x<w;x+=21)for(let y=0;y<h;y+=21){ctx.fillStyle='#203340';ctx.fillRect(x,y,1.2,1.2);}
- let pts=map.map(a=>({x:(a[0]+.5)*cell,z:(a[1]+.5)*cell}));if(s.markerless&&!pointPicking&&!mapEditing&&scenePoints.length){
+ let pts=map.map(a=>({x:(a[0]+.5)*cell,z:(a[1]+.5)*cell}));if(s.markerless&&!s.armed&&!pointPicking&&!mapEditing&&scenePoints.length){
   for(const [x,y,z] of scenePoints)if(y>.15&&y<2.2)pts.push({x,z});
  }
  for(const seg of s.journal?.segments||[])pts.push(...seg);for(const r of Object.values(s.routes))if(r)pts.push(...r.points);if(s.record)pts.push(...s.record.points);if(s.pausedRecord)pts.push(...s.pausedRecord.points);if(s.mapDraft)pts.push(...s.mapDraft.points);if(s.pose||s.lastKnownPose)pts.push(s.pose||s.lastKnownPose);const nav=s.homeNavigation||{},profile=nav.profile||s.locationFinder?.savedProfile;if(profile){pts.push(profile.origin);for(const p of Object.values(profile.targets))if(p)pts.push(p);}if(!pts.length){mapTransform=null;ctx.fillStyle='#a9bdcc';ctx.font='18px system-ui';ctx.textAlign='center';ctx.fillText('Waiting for spatial data',w/2,h/2);return;}
  const minX=Math.min(...pts.map(p=>p.x))-.4,maxX=Math.max(...pts.map(p=>p.x))+.4,minZ=Math.min(...pts.map(p=>p.z))-.4,maxZ=Math.max(...pts.map(p=>p.z))+.4,k=Math.min(w/(maxX-minX),h/(maxZ-minZ)),tx=x=>(x-(minX+maxX)/2)*k+w/2,tz=z=>(z-(minZ+maxZ)/2)*k+h/2;mapTransform={w,h,k,x:(minX+maxX)/2,z:(minZ+maxZ)/2};
- if(s.markerless&&!pointPicking&&!mapEditing&&scenePoints.length){
+ if(s.markerless&&!s.armed&&!pointPicking&&!mapEditing&&scenePoints.length){
   ctx.fillStyle='#8d9da858';const size=Math.max(1,k*.07);
   for(const [x,y,z] of scenePoints)if(y>.15&&y<2.2)ctx.fillRect(tx(x)-size/2,tz(z)-size/2,size,size);
  }

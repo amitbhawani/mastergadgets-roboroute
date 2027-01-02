@@ -64,6 +64,7 @@ test('ideal full-coverage lap goes around before reaching its own starting point
 test('direct mapping loss zeroes output, disarms, releases the stale frame and retains the interrupted drive',t=>{
  const {e,report,cmd}=setup(t,'none');
  e.manual(id,.8,.8,1);report({x:.1,z:0,yaw:0});
+ assert.equal(cmd().status,'record'); // phone independently holds when tracking is lost
  const loss={tracking:false,landmarkState:'local-waiting',trackingState:'anchor-paused'};
  report(home,loss);assert.equal(cmd().l,0);
  assert.throws(()=>e.manual(id,.8,.8,2),/paused/);

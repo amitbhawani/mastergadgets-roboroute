@@ -100,7 +100,7 @@ export class HomeNavigation{
   // A grid route to a pin can oscillate around cell centres. For a
   // straight final approach, aim along the actual bearing to the pin.
   // Keep the full planned and fresh swept corridors, including the margins.
-  if(target&&a.kind==='point'&&a.goal&&dist(p,a.goal)<=1.2){
+  if(target&&a.kind==='point'&&a.goal&&dist(p,a.goal)<=this.profile.radius*2){
    const length=dist(p,a.goal),u=Math.min(length,.40)/length;
    const direct={x:p.x+(a.goal.x-p.x)*u,z:p.z+(a.goal.z-p.z)*u};
    if(remaining.length&&remaining.every(q=>{

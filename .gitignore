@@ -20,3 +20,12 @@ data/
 *.pem
 *.key
 *.log
+
+# Local sensor and household geometry
+private-sensor-trace-*.jsonl
+*.room-display-v1*
+*.visual-local-v1*
+*.spatial-local-v1*
+*.drive-local-v1*
+live-routes.json*
+phone-key.txt

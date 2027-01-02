@@ -20,3 +20,11 @@ test('drive after localization failure is reported separately from actual depth 
  assert.equal(a.msToTrackingLoss,14200);assert.equal(a.depthPackets,0);assert.equal(a.commandsWhileUntracked,1);
  assert.equal(a.wheelReportsWithoutPose,1);assert.equal(a.fullFootprints,0);
 });
+test('near-floor diagnostic requires distinct frames, rejects isolated outliers and expires',async()=>{
+ const {FloorView}=await import('../floor-view.mjs');const v=new FloorView(),p={x:1,z:0,yaw:0};
+ const points=[-.20,0,.20].flatMap(z=>[1.08,1.40,1.42,1.45].map(x=>[x,z,'floor']));
+ for(let i=0;i<5;i++)v.observe(points,p,1,i*20);
+ assert.deepEqual(v.state(200).cm,[null,null,null]);
+ v.observe(points,p,2,200);v.observe(points,p,3,300);
+ assert.deepEqual(v.state(400).cm,[42,42,42]);assert.deepEqual(v.state(4000).cm,[null,null,null]);
+});
