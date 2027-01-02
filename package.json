@@ -1,9 +1,9 @@
 {
   "name": "mastergadgets-roboroute",
-  "version": "2.0.0-rc.26",
+  "version": "2.1.0-map-research.1",
   "private": true,
   "type": "module",
-  "description": "Local spatial teach-and-repeat console for RTR-520",
+  "description": "Map-first navigation research for RTR-520",
   "engines": {
     "node": ">=20"
   },

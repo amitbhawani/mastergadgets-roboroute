@@ -1,0 +1,33 @@
+# RoboRoute: map-first navigation research
+Status: software research branch, **not a hardware-qualified release**. Do not install over the working RC26 configuration. No new release assets are published by this branch.
+
+## Upstream source audit
+The design uses robot-vacuum architecture concepts, with independent implementations instead of copying OOMWOO Apache-2.0 source into this MIT project.
+- [OOMWOO](https://oomwoo.com/): physical prototype and simulated whole-floor navigation; separates MCU and navigation processor. The 360° lidar, IMU, cameras, cliff and wheel-drop sensing cannot be assumed to exist on RTR-520.
+- [OOMWOO correlative BnB matcher](https://github.com/makerspet/oomwoo-ros2-tools/blob/jazzy/src/oomwoo_localization/oomwoo_localization/bnb_relocalizer.py): global scan-to-map search, likelihood field, max-pool branch and bound, runner-up margin. Source reviewed.
+- [OOMWOO global relocalizer](https://github.com/makerspet/oomwoo-ros2-tools/blob/jazzy/src/oomwoo_localization/oomwoo_localization/global_relocalizer_node.py): scans in base frame, returns pose and confidence; does not itself move or commit localization. Source reviewed.
+- [OOMWOO localization policy](https://github.com/makerspet/oomwoo-ros2-tools/blob/jazzy/src/oomwoo_localization/oomwoo_localization/localization_manager_node.py): loss persistence, confidence acceptance, fallback. Its fallback movement is a stub; do not mistake it for completed physical recovery. Source reviewed.
+- [SLAM Toolbox](https://github.com/SteveMacenski/slam_toolbox) and [Nav2](https://docs.nav2.org/): reference pose-graph localization, planners, local costmaps; not installed or embedded. A local occupancy-grid planner is not a pose-graph SLAM implementation.
+- [ARCore supported devices](https://developers.google.com/ar/devices): OnePlus 13R supports Depth API.
+- [OnePlus 13R specifications](https://www.oneplus.com/13r/specs): accelerometer, gyroscope, compass, other sensors and GPS; no listed dedicated lidar/ToF. GPS.gov smartphone precision typically 4.9 m outdoors ([accuracy](https://www.gps.gov/gps-accuracy)); indoor GPS cannot re-establish a robot coordinate frame.
+- [ARCore Raw Depth](https://developers.google.com/ar/develop/java/depth/raw-depth): raw confidence and depth-from-motion measurements; stale frames must not count twice. No invented depth, GPS map, or cloud anchor upload.
+- [OpenBot firmware](https://github.com/ob-f/OpenBot/tree/master/firmware), [RTR-520](https://openbot.heybene.ai/rtr-520): USB reports actual features; retain local independent command watchdogs, sonar and bumper response, RPM and voltage telemetry. No unverified cliff or wheel-drop sensor assumed.
+
+## What changed
+1. Mac survey planner searches reachable global frontiers inside a selectable 2/5/10 m radius, following verified cells only. It pauses or stops when fresh local evidence is insufficient. The 3-minute / maximum 30 m supervised pass does not promise complete coverage. Survey and delivery reuse the same map profile and continue from current *verified* pose.
+2. Pick a point on observed floor, preview a path, save Home/Kitchen pins, and navigate without recording a route first. New obstacles can produce a different global path; if no fresh safe path is available, stop. Saved V1/V2 route files remain unchanged in format, and new map settings are in a separate file.
+3. Android emits local, unanchored stationary confidence-filtered depth observations separately from navigation pose. The research matcher searches all eligible translations and 72 headings in a saved occupancy map on an isolated worker; it requires geometric diversity, free and occupied agreement, distinct margin, and two time-separated consistent probes. Identical rooms, sparse features, or uncertain data are rejected. Candidate is advisory on the map, **not** an accepted robot pose. It does not write to the Home coordinate frame, start the motors, or replace the original marker. No cloud/Internet upload of user map data.
+4. Local independent Android motion guard and Mac supervisor use camera/IMU tracked pose, fresh sonar, bumpers, voltage, encoder speed and heartbeat. Existing direct manual/keyboard, lights, camera preview, and route functions remain. No automatic re-arm after a safety fault.
+
+## Why this is not yet vacuum-equivalent
+Camera derived depth is sparse when stationary, sensitive to glossy/textureless floors and lower light, and looks forward only. The optical pose is not a LIDAR scan; existing camera-to-body mount assumptions must be calibrated. RPM telemetry is not a validated fused map-to-odometry transform. Correlative matching with room symmetry or changed furniture is not a complete persistent visual-SLAM pipeline. Candidate uncertainty beyond a discrete grid not calibrated. ARCore anchors are local-session; known marker remains required for motion in a restored map. Repeated independent observations are time-separated, not statistically independent. A synthetic omnidirectional observation fixture cannot validate real forward-camera navigation. A narrow forward-FOV test deliberately refuses an unverified footprint. Extending this to autonomous recovery requires proven extrinsics, multi-view place recognition/loop closure or a 360° range scanner plus safe low-speed motion and physically tested stop distances. No GPS is used for indoor pose.
+
+## Physical acceptance gates before a new release
+- Stationary raw depth at a textured room; verify the real floor, sensor timestamps, mount, and no false clearances from reflections.
+- Power cycles in two distinct known locations, including 180° direction, and one similar-looking location; compare candidate against tape-measured ground truth; refuse ambiguous result and remain physically stopped. Candidate-based alignment into a persistent navigation frame remains a separate unimplemented release gate.
+- Test controlled mapping of an unloaded robot in an adult-supervised, flat, enclosed test area, no stairs/pets/people. Verify braking distance, USB/Wi-Fi loss, sonar, encoder and bumper behavior; no unattended motion.
+- Real point-to-point arrival, repeat and new obstacle detour, with local stop if route is unavailable; preserved V1/V2 hashes and pins after restart. Do not infer physical success from test counts.
+- Verify robust recovery across actual Home map without repeat user actions, then review UI and release matching Mac + Android builds together. No promise of bug-free $100 product until hardware qualification.
+
+## Build verification
+The research branch runs Node regressions and Android compilation through its own CI workflow. It produces no installer or release. The existing main RC26 is unchanged.

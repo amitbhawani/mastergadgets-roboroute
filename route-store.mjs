@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {Grid, finite, validateRoute, validPose, dist} from './navigation.mjs';
+import {validateProfile} from './map-first.mjs';
 const SLOTS=['kitchen','home'];
 export const MAX_VERSIONS=40;
 export const HOME_FRAME='mg-home-landmark-v1';
@@ -18,6 +19,9 @@ function validRoutes(routes,session){
 }
 export class RouteStore {
  constructor(file){this.file=file;}
+ get navFile(){return this.file+'.navigation-home-v1';}
+ loadHomeNavigation(){try{const p=JSON.parse(fs.readFileSync(this.navFile,'utf8'));return validateProfile(p)?p:null;}catch{return null;}}
+ saveHomeNavigation(p){if(!validateProfile(p))throw Error('Invalid home navigation settings.');fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});const tmp=this.navFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(p),{mode:0o600});fs.renameSync(tmp,this.navFile);}
  get draftFile(){return this.file+'.draft-home-v1';}
  loadDraft(session){try{const a=JSON.parse(fs.readFileSync(this.draftFile,'utf8'));return validDraft(a)?{slot:a.slot,version:a.version,points:a.points,session,autoContinue:false,pauseReason:'Restored draft — confirm home marker and return to last tracked point.'}:null;}catch{return null;}}
  saveDraft(draft){const a={format:1,frame:HOME_FRAME,slot:draft.slot,version:draft.version,points:draft.points};if(!validDraft(a))throw Error('Invalid draft coordinates.');fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});const tmp=this.draftFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(a),{mode:0o600});fs.renameSync(tmp,this.draftFile);}

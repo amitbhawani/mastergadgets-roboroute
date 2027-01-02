@@ -34,8 +34,10 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private final FloorStability floorStability=new FloorStability();
  private boolean floorRecheck=false;
  private final RawFloorEvidence rawFloorEvidence=new RawFloorEvidence();
+ private final RawFloorEvidence probeFloor=new RawFloorEvidence();
+ private long probeId=0, lastProbeTs=-1, lastProbeAt=0;
  SpatialCamera(RobotLink robot,Preview preview){this.robot=robot;this.preview=preview;}
- void configure(Session s,double height,boolean persistent){landmark.reset();persistentMode=persistent;if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();robot.floorSource("waiting");depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
+ void configure(Session s,double height,boolean persistent){landmark.reset();persistentMode=persistent;if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();probeFloor.reset();lastProbeTs=-1;lastProbeAt=0;robot.clearLocalizationProbe();robot.floorSource("waiting");depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
  @Override public void onSurfaceCreated(GL10 gl,EGLConfig config){int[] t=new int[1];GLES20.glGenTextures(1,t,0);texture=t[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}
  @Override public void onSurfaceChanged(GL10 gl,int width,int height){GLES20.glViewport(0,0,width,height);}
  @Override public void onDrawFrame(GL10 gl){
@@ -47,13 +49,14 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    Camera c=f.getCamera();
    // Capture pose and depth before JPEG work. A camera preview must not delay navigation samples.
    try{
-    if(c.getTrackingState()!=TrackingState.TRACKING){robot.trackingLost("camera-"+c.getTrackingFailureReason().name().toLowerCase(java.util.Locale.ROOT));return;}
+    if(c.getTrackingState()!=TrackingState.TRACKING){robot.clearLocalizationProbe();probeFloor.reset();robot.trackingLost("camera-"+c.getTrackingFailureReason().name().toLowerCase(java.util.Locale.ROOT));return;}
     Pose worldCamera=c.getPose();
     Anchor frameAnchor;
     if(persistentMode){
      String result=landmark.update(s.getAllTrackables(AugmentedImage.class),t);
      robot.landmarkState(result);
-     if(!"landmark-locked".equals(result)){robot.trackingLost(result);return;}
+     if(!"landmark-locked".equals(result)){robot.trackingLost(result);if("landmark-waiting".equals(result))localizationProbe(f,c,worldCamera,t);else robot.clearLocalizationProbe();return;}
+     robot.clearLocalizationProbe();
      frameAnchor=landmark.anchor;
     }else{
      if(origin==null)origin=s.createAnchor(Pose.makeTranslation(worldCamera.tx(),worldCamera.ty(),worldCamera.tz()));
@@ -105,6 +108,46 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private static Plane trackedParent(Plane p){if(p==null)return null;while(p.getSubsumedBy()!=null)p=p.getSubsumedBy();return p.getTrackingState()==TrackingState.TRACKING?p:null;}
  private boolean floorMatches(Plane plane,Pose pose,Pose worldToOrigin){return plane!=null&&plane.getTrackingState()==TrackingState.TRACKING&&plane.getType()==Plane.Type.HORIZONTAL_UPWARD_FACING&&plane.getSubsumedBy()==null&&plane.getExtentX()>=.35&&plane.getExtentZ()>=.35&&Math.abs(pose.ty()-worldToOrigin.compose(plane.getCenterPose()).ty()-mountHeight)<.10;}
  private Plane findFloor(Session s,Pose pose,Pose worldToOrigin,Float mappedY){double min=.10;Plane best=null;for(Plane plane:s.getAllTrackables(Plane.class)){if(!floorMatches(plane,pose,worldToOrigin))continue;float py=worldToOrigin.compose(plane.getCenterPose()).ty();if(mappedY!=null&&Math.abs(py-mappedY)>.08)continue;double err=Math.abs(pose.ty()-py-mountHeight);if(err<min){min=err;best=plane;}}return best;}
+ // Read-only, unanchored scan: never feeds setPose, setDepth or drive permission.
+ private void localizationProbe(Frame f,Camera c,Pose p,long now){
+  if(!depthEnabled||!robot.floorRecoveryStationary()){probeFloor.reset();robot.clearLocalizationProbe();return;}
+  float[] forward=p.rotateVector(new float[]{0,0,-1});
+  if(Math.hypot(forward[0],forward[2])<.65){probeFloor.reset();robot.clearLocalizationProbe();return;}
+  try(Image d=f.acquireRawDepthImage16Bits();Image conf=f.acquireRawDepthConfidenceImage()){
+   if(d.getTimestamp()!=f.getTimestamp()||d.getTimestamp()<=lastProbeTs||now-lastProbeAt<300)return;
+   lastProbeTs=d.getTimestamp();lastProbeAt=now;
+   List<float[]> measured=readDepthPoints(d,conf,c,p);
+   Double fy=RawFloorEvidence.candidate(measured,p.ty()-mountHeight);
+   if(!probeFloor.observe(fy,p.tx(),p.ty(),p.tz(),now,true)){robot.clearLocalizationProbe();return;}
+   double yaw=Math.atan2(forward[2],forward[0]),cos=Math.cos(yaw),sin=Math.sin(yaw);
+   JSONArray pts=new JSONArray();
+   java.util.HashMap<String,JSONArray> bins=new java.util.HashMap<>();
+   for(float[] w:measured){
+    double height=w[1]-fy;String kind=Math.abs(height)<=.035?"floor":height>=.06&&height<=1.1?"obstacle":null;
+    if(kind==null)continue;double dx=w[0]-p.tx(),dz=w[2]-p.tz(),x=cos*dx+sin*dz,z=-sin*dx+cos*dz;
+    if(x<.12||Math.hypot(x,z)>4)continue;
+    String key=(int)Math.floor(x/.15)+","+(int)Math.floor(z/.15);
+    if(!bins.containsKey(key)||kind.equals("obstacle"))bins.put(key,new JSONArray().put(x).put(z).put(kind));
+   }
+   for(JSONArray q:bins.values())pts.put(q);
+   if(pts.length()>=22&&pts.length()<=2200)robot.setLocalizationProbe(new RobotLink.LocalizationProbe(++probeId,now,new RobotLink.PoseSample(p.tx(),p.tz(),yaw,now),pts));
+   else robot.clearLocalizationProbe();
+  }catch(Exception ignored){robot.clearLocalizationProbe();}
+ }
+ private List<float[]> readDepthPoints(Image d,Image conf,Camera c,Pose pose){
+  int w=d.getWidth(),h=d.getHeight();if(conf.getWidth()!=w||conf.getHeight()!=h||w<4||h<4)throw new IllegalArgumentException("Depth dimensions");
+  CameraIntrinsics in=c.getTextureIntrinsics();float[] focal=in.getFocalLength(),principal=in.getPrincipalPoint();int[] dims=in.getImageDimensions();
+  double fx=focal[0]*w/dims[0],fy=focal[1]*h/dims[1],cx=principal[0]*w/dims[0],cy=principal[1]*h/dims[1];if(fx<=0||fy<=0)throw new IllegalArgumentException("Depth intrinsics");
+  Image.Plane dp=d.getPlanes()[0],cp=conf.getPlanes()[0];ByteBuffer db=dp.getBuffer().duplicate().order(ByteOrder.LITTLE_ENDIAN),cb=cp.getBuffer().duplicate();
+  int stride=Math.max(1,(int)Math.ceil(Math.sqrt(w*h/2200.0)));List<float[]> measured=new ArrayList<>();
+  for(int y=0;y<h;y+=stride)for(int x=0;x<w;x+=stride){
+   int di=y*dp.getRowStride()+x*dp.getPixelStride(),ci=y*cp.getRowStride()+x*cp.getPixelStride();if(di+1>=db.limit()||ci>=cb.limit())continue;
+   int confidence=cb.get(ci)&255,mm=db.getShort(di)&65535;if(confidence<145||mm<180||mm>4000)continue;
+   float z=mm*.001f;float[] world=pose.transformPoint(new float[]{(float)((x-cx)*z/fx),(float)(-(y-cy)*z/fy),-z});
+   if(Float.isFinite(world[0])&&Float.isFinite(world[1])&&Float.isFinite(world[2]))measured.add(world);
+  }
+  return measured;
+ }
  private void updateDepth(Session s,Frame f,Camera c,Pose pose,Pose worldToOrigin,long now,boolean recoverFloor){
   if(!depthEnabled){robot.depthState("unsupported");return;}
   // Select a tracked horizontal upward-facing plane close to the physically measured camera height.
@@ -119,21 +162,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    // never refresh the depth watchdog.
    if(now-lastDepthAt<90)return;
    lastDepthTs=d.getTimestamp();
-   int w=d.getWidth(),h=d.getHeight();if(conf.getWidth()!=w||conf.getHeight()!=h||w<4||h<4){robot.depthState("depth-error");return;}
-   CameraIntrinsics in=c.getTextureIntrinsics();float[] focal=in.getFocalLength(),principal=in.getPrincipalPoint();int[] dims=in.getImageDimensions();
-   double fx=focal[0]*w/dims[0],fy=focal[1]*h/dims[1],cx=principal[0]*w/dims[0],cy=principal[1]*h/dims[1];
-   if(fx<=0||fy<=0){robot.depthState("depth-error");return;}
-   Image.Plane dp=d.getPlanes()[0],cp=conf.getPlanes()[0];
-   ByteBuffer db=dp.getBuffer().duplicate().order(ByteOrder.LITTLE_ENDIAN),cb=cp.getBuffer().duplicate();
-   int stride=Math.max(1,(int)Math.ceil(Math.sqrt(w*h/2200.0))),floorCount=0;
-   JSONArray points=new JSONArray();
-   List<float[]> measured=new ArrayList<>();
-   for(int y=0;y<h;y+=stride)for(int x=0;x<w;x+=stride){
-    int di=y*dp.getRowStride()+x*dp.getPixelStride(),ci=y*cp.getRowStride()+x*cp.getPixelStride();if(di+1>=db.limit()||ci>=cb.limit())continue;
-    int confidence=cb.get(ci)&255;int mm=db.getShort(di)&65535;if(confidence<145||mm<180||mm>4000)continue;
-    float z=mm*.001f;float[] world=pose.transformPoint(new float[]{(float)((x-cx)*z/fx),(float)(-(y-cy)*z/fy),-z});
-    if(Float.isFinite(world[0])&&Float.isFinite(world[1])&&Float.isFinite(world[2]))measured.add(world);
-   }
+   int floorCount=0;JSONArray points=new JSONArray();List<float[]> measured=readDepthPoints(d,conf,c,pose);
    if(floorY==null||recoverFloor){
     Double candidate=RawFloorEvidence.candidate(measured,pose.ty()-mountHeight);
     if(candidate!=null&&floorY!=null&&!floorRecheck&&Math.abs(candidate-floorY)>.08)candidate=null;

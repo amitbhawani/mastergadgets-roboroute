@@ -1,0 +1,37 @@
+name: Map research verification
+on:
+  push:
+    branches: [map-first-navigation]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - run: javac -d /tmp/rr-floor android/app/src/main/java/com/mastergadgets/deliveryrobot/FloorStability.java android/app/src/main/java/com/mastergadgets/deliveryrobot/RawFloorEvidence.java android/floor-test/FloorStabilityTest.java android/floor-test/RawFloorEvidenceTest.java && java -cp /tmp/rr-floor com.mastergadgets.deliveryrobot.FloorStabilityTest && java -cp /tmp/rr-floor com.mastergadgets.deliveryrobot.RawFloorEvidenceTest
+      - run: gradle -p android :app:assembleDebug --no-daemon --stacktrace
+      - run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk'

@@ -7,9 +7,9 @@ export class Simulator{
  command(c){this.c=c;}
  obstacle(v){this.block=v;}
  tick(){
- const l=this.c.l||0,r=this.c.r||0;this.pose.yaw=wrap(this.pose.yaw+(l-r)*.25);const v=(l+r)*.025;this.pose.x+=Math.cos(this.pose.yaw)*v;this.pose.z+=Math.sin(this.pose.yaw)*v;this.ms+=100;const points=[];
+ const l=this.c.l||0,r=this.c.r||0;const mapNav=this.c.mode==='map-nav';this.pose.yaw=wrap(this.pose.yaw+(l-r)*(mapNav?.035:.25));const v=(l+r)*(mapNav?.0125:.025);this.pose.x+=Math.cos(this.pose.yaw)*v;this.pose.z+=Math.sin(this.pose.yaw)*v;this.ms+=100;const points=[];
  // Explicit artificial training area (not a real sensed map).
- for(let x=-1.5;x<=5;x+=.15)for(let z=-1.5;z<=1.5;z+=.15){const hit=this.block&&x>1.4&&x<2.1&&Math.abs(z)<.30;points.push([x,z,hit?'obstacle':'floor']);}
- this.e.report({type:'telemetry',seq:++this.seq,session:this.session,enabled:true,usb:true,board:'RTR_520',parts:['s','v','i','b','wf','wb','lf','lb','ls'],sonar:this.ms<500?24:150,sonarAge:0,sonarSample:this.seq,voltage:12,voltageAge:0,low:9,rpm:[l*100,r*100],rpmAge:0,tracking:true,pose:{...this.pose},poseAge:0,depthSupported:true,depthAge:0,depthId:++this.depthId,points,phoneBattery:100,bumper:false,directManualSupported:true,rcManualSupported:true,rcPower80Supported:true,anchoredPoseSupported:true,poseCaptureMs:this.ms});
+ for(let x=-1.5;x<=5;x+=.15)for(let z=-1.5;z<=1.5;z+=.15){if(Math.hypot(x-this.pose.x,z-this.pose.z)>2.2)continue;const hit=this.block&&x>1.4&&x<2.1&&Math.abs(z)<.30;points.push([x,z,hit?'obstacle':'floor']);}
+ this.e.report({type:'telemetry',seq:++this.seq,session:this.session,enabled:true,usb:true,board:'RTR_520',parts:['s','v','i','b','wf','wb','lf','lb','ls'],sonar:this.ms<500?24:250,sonarAge:0,sonarSample:this.seq,voltage:12,voltageAge:0,low:9,rpm:[l*100,r*100],rpmAge:0,rpmCaptureMs:this.ms,tracking:true,pose:{...this.pose},poseAge:0,depthSupported:true,depthAge:0,depthId:++this.depthId,points,phoneBattery:100,bumper:false,directManualSupported:true,rcManualSupported:true,rcPower80Supported:true,anchoredPoseSupported:true,poseCaptureMs:this.ms,persistentRequested:true,mapFrame:"mg-home-landmark-v1",landmarkState:"landmark-locked",mapNavigationSupported:true,depthState:"ready",floorSource:"measured-raw-depth",exploreSupported:true});
  }
 }

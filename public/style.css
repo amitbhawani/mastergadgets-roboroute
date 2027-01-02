@@ -19,3 +19,6 @@
 .legend .history{background:#263744;border:1px solid #536479}.map-actions a{color:#a9d1ff;font-size:.9rem;align-self:center;text-decoration:underline}.map-actions[hidden]{display:none}
 
 #exploreInfo,#startGuide{color:#a9bdcc;font-size:.78rem;line-height:1.35;margin:.4rem 0}#explore{font-weight:750}#startGuide:empty{display:none}
+
+.survey-toolbar{display:grid;grid-template-columns:auto minmax(85px,1fr) auto;gap:6px;align-items:center;margin:8px 0}.survey-toolbar select{width:100%;padding:6px;font-size:12px}.survey-toolbar label{font-size:12px;color:#bacdd9}.survey-stats{font-size:12px;font-weight:650;color:#a5ddc9;margin:5px 0 8px}.legacy-map,.legacy-delivery{margin-top:9px;border-top:1px solid #334855;padding-top:6px}.legacy-map summary,.legacy-delivery summary{cursor:pointer;font-size:12px;color:#b7c9d8}.legacy-delivery summary span{float:right}#pointInfo,#navInfo{font-size:12px;color:#b7c9d8;margin:.4rem 0}.delivery-panel .mission{margin-top:6px}.map-actions #goPoint{flex:1}.map-panel canvas{aspect-ratio:7/4}.legend{flex-wrap:wrap}
+.find-status{padding:10px 12px;border:1px solid #6b568c;background:#221f34;color:#decbfc;font-size:.83rem;line-height:1.4;border-radius:9px;margin:8px 0}

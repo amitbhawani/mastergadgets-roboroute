@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+echo "Research branch: installer packaging disabled until hardware qualification." >&2; exit 1
 cd "$(dirname "$0")/.."
 root="$PWD"
 out="${1:-$root/dist/RoboRoute-Mac-Update-v2.0-RC26.zip}"

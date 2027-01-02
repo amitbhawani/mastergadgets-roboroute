@@ -1,3 +1,7 @@
+# Map-first research branch (not a release)
+
+See [Map-first research and acceptance gates](docs/MAP-FIRST-RESEARCH.md). This branch does not replace RC26, and markerless localization is advisory until physically qualified.
+
 ## RC26 — Explore & Map / OnePlus 13R
 - Existing RC25 Home marker, V1/V2, pairing and route versions remain in the original Mac data folder. The updater backs up and compares route files before startup.
 - New supervised bounded Explore & Map uses only fresh measured footprint-clear floor, encoder and pose checks, 100 cm sonar clearance and low measured speed. No reverse or blind turns; stops on loss, no frontier, stall, or scan limit (60 s / 4 m / 2 m radius / 12 steps).
