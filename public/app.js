@@ -36,6 +36,82 @@ async function readAtlas(){
   if(r.room===s?.scan?.room){evidence=r;draw();}
  }catch(e){error(e);}finally{atlasBusy=false;}
 }
+let master=null,masterRev=-1,masterBusy=false,planStage=false;
+function syncMaster(q){
+ if(master?.room!==q.room){master=null;masterRev=-1;}
+ if(!q.room||!s.masterRev||masterBusy||masterRev===s.masterRev)return;
+ const rev=s.masterRev;masterBusy=true;
+ req('/api/master-room').then(m=>{
+  if(m.room===s?.scan?.room){master=m;masterRev=rev;}
+ }).catch(()=>{master={failed:true,room:q.room};}).finally(()=>{masterBusy=false;});
+}
+function renderMaster(q,located,ready){
+ syncMaster(q);
+ const m=master?.room===q.room&&!master?.failed?master:null;
+ const busy=s.mode!=='idle'||s.armed||!!s.homeNavigation?.active||!!s.mapDraft||mapEditing||pointPicking||!!scanPicking;
+ const pending=m?.pending||[],count=m?.joined||1;
+ $('stage').hidden=false;$('stage').disabled=busy;
+ $('stage').textContent=planStage?'Back to mapping':'Destinations';
+ document.body.classList.toggle('capture',!planStage);
+ $('mapDownload').hidden=busy||planStage||!q.positions||!scanData||!m;
+ $('mapTitle').textContent=planStage?'Plan a destination':'Master map';
+ $('mapState').textContent=q.error||q.atlas.error?'Storage error':s.rcManual?(located?'● Recording':'Position paused'):q.room?'Saved locally':'New room';
+ $('masterLine').hidden=false;
+ const together=count>1?count+' passes aligned · '+((m.previousMetres||0)+q.metres).toFixed(2)+' m travelled':q.room?'Current pass':'Start anywhere';
+ $('masterLine').textContent=master?.failed?'Could not rebuild master map. Check the Mac disk.':
+   planStage?'Choose a point on verified floor. Historical markings are for reference only.':
+   !q.room?'No Home point needed. Drive to start mapping.':
+   together+(pending.length?' · '+pending.length+' awaiting overlap ('+pending.reduce((sum,p)=>sum+p.metres,0).toFixed(2)+' m saved)':q.rooms.length>1&&!m?' · Checking overlap…':'')+(m?.unread?' · '+m.unread+' empty or unreadable':'');
+ if(!planStage&&!q.error&&!q.limit){
+  if(s.rcManual&&s.rcFrontBlocked&&!s.locked){
+   $('status').textContent=s.sonar==null?'Front distance unavailable':s.sonar<=s.rcFrontStop?'Front stop distance reached':'Forward paused. Release arrows before driving.';
+  }
+  $('scanStats').textContent=(q.metres+(m?.previousMetres||0)).toFixed(2)+' m recorded · '+(q.positions+(m?.previousPositions||0)).toLocaleString()+' positions';
+  if(m?.joined>1)$('masterLine').textContent=$('masterLine').textContent.replace(' · '+((m.previousMetres||0)+q.metres).toFixed(2)+' m travelled','');
+  $('rcManual').textContent='Drive & map';
+  $('mapNote').textContent='Blue · this pass    /    Violet · aligned passes    /    Amber · sonar returns';
+  if(q.log&&q.log!=='recording')$('masterLine').textContent+=' · Raw sensor log '+q.log;
+  if(!q.atlas.error&&!q.atlas.full)$('atlasMeter').textContent=q.ranges+' sonar points · '+q.atlas.frames+' camera scans this pass';
+  if(s.connected&&ready&&s.phone?.mapper&&!s.phone?.bumper&&!s.phone?.localStop&&!s.mapInvalidated&&!q.atlas.error&&!s.homeNavigation?.active&&s.mode==='idle'){
+   const range=s.sonar,cut=s.rcFrontStop||60;
+   let hint='';
+   if(!q.canStart&&!s.armed)hint='Keep the robot parked while the camera finds its position.';
+   else if(s.rcManual&&!located)hint='Position lost. Release the arrows and wait for tracking.';
+   else if(range==null)hint='Forward paused. No fresh sonar reading. Release the arrows and check the sensor and cable.';
+   else if(range<=cut)hint='Forward paused. Sonar reads '+Math.round(range)+' cm within the '+cut+' cm stop distance. Release the arrows.';
+   else if(s.rcFrontBlocked||s.phone.directHold)hint='Release all arrows. Check the path before pressing again.';
+   else if(!s.locked&&!s.speedGovernor)hint=s.rcManual?(pending.length?'Drive back past familiar furniture to connect saved passes automatically.':'Hold ↑ to drive. Add ← or → to steer. Release to stop.'):'Drive & map saves each pass and checks for overlap automatically.';
+   if(hint)$('nextStep').textContent=hint;
+  }
+ }
+}
+$('mapDownload').onclick=()=>{
+ if(!s||s.armed||planStage||!scanData||!master||master.room!==s.scan?.room)return;
+ const src=$('map'),out=document.createElement('canvas');out.width=src.width;out.height=src.height+112;
+ const g=out.getContext('2d');g.fillStyle='#111f2c';g.fillRect(0,0,out.width,out.height);
+ g.fillStyle='#ecf4ff';g.font='bold 19px system-ui';g.fillText('Master Gadgets   /   Room survey',18,29);
+ g.font='13px system-ui';g.fillStyle='#a5dfd7';g.fillText($('scanStats').textContent+'   ·   '+master.pending.length+' passes awaiting overlap',18,52);
+ g.drawImage(src,0,64);g.fillStyle='#d3e3ee';g.fillText('Blue  Current pass     Violet  Earlier passes     Amber  Sonar     ·     Estimated coverage only',18,out.height-19);
+ const link=document.createElement('a');link.href=out.toDataURL('image/png');link.download='Master-Gadgets-Room-Map.png';link.click();
+};
+$('stage').onclick=()=>{if(!s||s.armed||s.mode!=='idle')return;planStage=!planStage;view3d=false;render();};
+function priorLayer(){
+ return master&&master.room===s?.scan?.room&&!master.failed&&master.joined>1&&!view3d&&!scanPicking&&!mapEditing?master:null;
+}
+function drawHistory(ctx,k,tx,tz,line){
+ const m=priorLayer();if(!m)return;
+ ctx.save();
+ if(showEvidence){
+  for(const [i,j,ray,echo,feature,depth] of m.cells){
+   ctx.fillStyle=depth?'#96a8be70':feature?'#1b948d88':echo?'#ffb8425a':'#21556a63';
+   ctx.fillRect(tx(i*.1),tz(j*.1),k*.1+.25,k*.1+.25);
+  }
+  ctx.fillStyle='#daa552aa';for(const [x,z] of m.echoes)ctx.fillRect(tx(x)-2,tz(z)-2,4,4);
+ }
+ for(const seg of m.tracks)line(seg,'#b19af2',3);
+ ctx.restore();
+}
+
 function renderAtlas(q,located,canSelect,ready,frontWarning){
  const a=q.atlas;
  if(!a)return;
@@ -74,6 +150,7 @@ function renderAtlas(q,located,canSelect,ready,frontWarning){
  if(!q.positions&&q.canAlign)$('placeState').textContent='Ready';
  if(s.connected&&!s.phone?.mapper)$('nextStep').textContent='Open RoboRoute Mapper 1.5 on the OnePlus for independent camera capture.';
  $('atlasTools').classList.toggle('recording',!!s.rcManual);
+ renderMaster(q,located,ready);
  void readAtlas();
 }
 $('previewTrail').onclick=()=>{trailA=null;selectScanPoint('draft');};
@@ -375,6 +452,11 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
   for(const [x,y,z] of scenePoints)if(y>.15&&y<2.2)pts.push({x,z});
  }
  if(evidence&&showEvidence){for(const [i,j] of evidence.cells)pts.push({x:(i+.5)*.1,z:(j+.5)*.1});pts.push(...evidence.bridge);}
+ const historical=priorLayer();
+ if(historical){
+  for(const a of historical.tracks)for(const p of a)pts.push(p);
+  if(showEvidence){for(const [x,z] of historical.echoes)pts.push({x,z});for(const [i,j] of historical.cells)pts.push({x:(i+.5)*.1,z:(j+.5)*.1});}
+ }
  if(scanData){for(const a of scanData.tracks)pts.push(...a);for(const [x,z] of scanData.echoes)pts.push({x,z});}
  for(const seg of s.journal?.segments||[])pts.push(...seg);for(const r of Object.values(s.routes))if(r)pts.push(...r.points);if(s.record)pts.push(...s.record.points);if(s.pausedRecord)pts.push(...s.pausedRecord.points);if(s.mapDraft)pts.push(...s.mapDraft.points);if(s.pose||s.lastKnownPose)pts.push(s.pose||s.lastKnownPose);const nav=s.homeNavigation||{},profile=nav.profile||s.locationFinder?.savedProfile;if(profile){pts.push(profile.origin);for(const p of Object.values(profile.targets))if(p)pts.push(p);}if(!pts.length){mapTransform=null;ctx.fillStyle='#a9bdcc';ctx.font='18px system-ui';ctx.textAlign='center';ctx.fillText('Waiting for spatial data',w/2,h/2);return;}
  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
@@ -384,6 +466,7 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
   ctx.fillStyle='#8d9da858';const size=Math.max(1,k*.07);
   for(const [x,y,z] of scenePoints)if(y>.15&&y<2.2)ctx.fillRect(tx(x)-size/2,tz(z)-size/2,size,size);
  }
+ drawHistory(ctx,k,tx,tz,line);
  renderEvidence(ctx,k,tx,tz);
  for(const [i,j,b] of map){ctx.fillStyle=b===2?'#263744':b===1?'#e97757':'#36566b';ctx.fillRect(tx(i*cell),tz(j*cell),cell*k+.3,cell*k+.3);}
  if(profile){ctx.save();ctx.strokeStyle='#668eaa';ctx.setLineDash([7,5]);ctx.beginPath();ctx.arc(tx(profile.origin.x),tz(profile.origin.z),profile.radius*k,0,2*Math.PI);ctx.stroke();ctx.restore();}

@@ -18,7 +18,7 @@ export class RoomBook {
   this.index=path.join(this.dir,'current.json');
   this.names=fs.readdirSync(this.dir,{withFileTypes:true}).filter(d=>d.isDirectory()&&okName(d.name)).map(d=>d.name).sort().reverse();
   this.active=null;
-  if(fs.existsSync(this.index)){const id=JSON.parse(fs.readFileSync(this.index,'utf8'));this.select(id);}
+  if(fs.existsSync(this.index)){const id=JSON.parse(fs.readFileSync(this.index,'utf8'));this.store(id);this.active=id;}
  }
  store(id=this.active){
   if(id===null)return null;

@@ -1,3 +1,4 @@
+import {MasterRoom} from './master-room.mjs';
 import {recoverRoom} from './recover-room.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -60,6 +61,7 @@ function dispatch(a,id,v){
  default:throw Error('Unknown action.');
  }
 }
+const master=book&&mapper?new MasterRoom(book):null;
 const server=http.createServer(async(req,res)=>{
  try{
   if(!privateIP(req.socket.remoteAddress)){send(res,403,{error:'Private LAN only'});return;}
@@ -75,7 +77,11 @@ const server=http.createServer(async(req,res)=>{
    attempts.delete(req.socket.remoteAddress);send(res,200,{ok:true},{'Set-Cookie':'mg_session='+cookie+'; HttpOnly; SameSite=Strict; Path=/'});return;
   }
   if(!auth(req)){send(res,401,{error:'Enter access code'});return;}
-  if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);if(state.scan&&trace)state.scan.log=trace.failed?'failed':trace.closed?'full':'recording';send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
+  if(req.method==='GET'&&u.pathname==='/api/master-room'&&master){
+   if(!master.data||master.data.room!==book.active){send(res,200,{});return;}
+   res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(master.data.json);return;
+  }
+  if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);if(master&&master.data?.room===book.active)state.masterRev=master.serial;if(state.scan&&trace)state.scan.log=trace.failed?'failed':trace.closed?'full':'recording';send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
   if(req.method==='GET'&&u.pathname==='/api/atlas'&&engine.atlas){send(res,200,{room:book.active,...engine.atlas.view()});return;}
   if(req.method==='GET'&&u.pathname==='/api/survey'&&book){send(res,200,{room:book.active,...engine.layer.view()});return;}
   if(req.method==='GET'&&u.pathname==='/api/room'){send(res,200,{room:book?.active,revision:engine.roomScene.revision,points:engine.markerless?engine.roomScene.points():[]});return;}
@@ -100,9 +106,10 @@ wss.on('connection',ws=>{
  });
  ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearInterval(ping);if(bot===ws){bot=null;frame=null;engine.disconnect();trace?.event('disconnect');console.log('Robot link disconnected.');}});
 });
+if(master){master.refresh();setInterval(()=>master.refresh(),1500).unref();}
 const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute '+(mapper?'Room Mapper 1.5':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute '+(mapper?'Master Map 1.5.1':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);

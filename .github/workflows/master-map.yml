@@ -1,0 +1,54 @@
+name: RoboRoute Master Map for Mac
+on:
+  push:
+    branches: [oneplus-room-validation]
+    paths: ['.github/workflows/master-map.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci && npm test
+      - run: bash scripts/test-standalone-package.sh && bash scripts/package-master.sh
+      - run: |
+          mkdir /tmp/rr-unpacked
+          unzip -q dist/RoboRoute-Master-Map-1.5.1-Mac.zip -d /tmp/rr-unpacked
+          cd /tmp/rr-unpacked/RoboRoute-Master-Map-1.5.1
+          test -x Start-Live-Robot.command
+          grep -F 'MASTER MAP 1.5.1' public/index.html
+          node --check public/app.js
+          node --check master-room.mjs
+          node --check scan-match.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: master-mac
+          path: dist/RoboRoute-Master-Map-1.5.1-Mac.zip
+          if-no-files-found: error
+  package:
+    if: github.event.head_commit.message == 'Publish Master Map 1.5.1 for Mac'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: master-mac
+          path: dist
+      - name: Publish Mac controller
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          unzip -tq RoboRoute-Master-Map-1.5.1-Mac.zip
+          sha256sum *.zip > SHA256SUMS.txt
+          gh release create v2.1.0-pilot.1.5.1 RoboRoute-Master-Map-1.5.1-Mac.zip SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "RoboRoute Master Map 1.5.1 · Mac" --notes "Keep the OnePlus 1.5 APK. Local overlap matching combines compatible passes on a single survey and preserves uncertain ones for later alignment. Mapping opens first. Download the aligned view as PNG while parked. Destinations require independently verified live floor. Supervised test build. Keep a physical stop operator nearby. Physical alignment and autonomous return are unverified. See START-HERE.txt."
+          gh release view v2.1.0-pilot.1.5.1 --json tagName,isPrerelease,url,assets
