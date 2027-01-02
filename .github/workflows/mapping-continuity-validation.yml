@@ -1,7 +1,7 @@
 name: Mapping continuity validation (no release)
 on:
   push:
-    branches: [mapping-continuity-validation, room-lap-validation]
+    branches: [mapping-continuity-validation, room-lap-validation, oneplus-room-validation]
 permissions:
   contents: read
 jobs:

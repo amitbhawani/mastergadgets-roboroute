@@ -61,3 +61,14 @@ test('ideal full-coverage lap goes around before reaching its own starting point
  }
  assert.match(e.status,/Lap completed/);assert.ok(far>1.3);assert.ok(dist(p,home)<.16);assert.equal(cmd().l,0);assert.equal(cmd().r,0);
 });
+test('direct mapping loss zeroes output, disarms, releases the stale frame and retains the interrupted drive',t=>{
+ const {e,report,cmd}=setup(t,'none');
+ e.manual(id,.8,.8,1);report({x:.1,z:0,yaw:0});
+ const loss={tracking:false,landmarkState:'local-waiting',trackingState:'anchor-paused'};
+ report(home,loss);assert.equal(cmd().l,0);
+ assert.throws(()=>e.manual(id,.8,.8,2),/paused/);
+ for(let i=0;i<24;i++)report(home,loss);
+ assert.equal(e.armed,false);assert.equal(e.persistentFrame,null);
+ assert.equal(e.journal.last.gaps,1);assert.equal(e.journal.saved,null);
+ assert.ok(e.store.hasPersistent(LOCAL_FRAME));assert.equal(cmd().mode,'disarmed');
+});

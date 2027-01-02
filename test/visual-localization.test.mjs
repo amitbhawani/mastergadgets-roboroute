@@ -119,3 +119,14 @@ test('3D reports disclose invalid depth and never count an untracked observation
  assert.equal(e.spatialModel.state().accepted,1);
  assert.equal(e.spatialModel.state().rejected,2);
 });
+test('carried while parked: quarantine displaced pose before learning or updating Home',t=>{
+ const {e,store,report,sent}=engine(t);
+ for(let i=0;i<10;i++)report(pose);
+ e.confirmLocalMap('a'.repeat(32),'create');
+ for(let i=0;i<12;i++)report(pose);
+ const old=store.loadPersistent(LOCAL_FRAME,e.session,0).grid.display();
+ report({...pose,x:pose.x+.26},{depthId:4242,depthAge:0,points:Array(30).fill([1,1,'floor'])});
+ assert.equal(e.mapReady,false);assert.equal(e.pose,null);assert.equal(e.armed,false);
+ assert.deepEqual(store.loadPersistent(LOCAL_FRAME,e.session,0).grid.display(),old);
+ assert.ok(sent.every(c=>!c.l&&!c.r));
+});

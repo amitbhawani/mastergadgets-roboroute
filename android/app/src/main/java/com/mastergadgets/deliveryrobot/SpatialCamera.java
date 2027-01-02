@@ -41,7 +41,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private final HomeLandmark landmark=new HomeLandmark();
  private boolean persistentMode;
  private Plane floorPlane;
- private boolean depthEnabled;
+ private boolean depthEnabled,fullDepth;private RoomCapture room=new RoomCapture();private long lastRoomAt=0,roomId=0;
  private DepthFrames depthFrames=new DepthFrames();
  private final FloorStability floorStability=new FloorStability();
  private boolean floorRecheck=false;
@@ -49,7 +49,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private final RawFloorEvidence probeFloor=new RawFloorEvidence();
  private long probeId=0, lastProbeTs=-1, lastProbeAt=0;
  SpatialCamera(RobotLink robot,Preview preview){this.robot=robot;this.preview=preview;}
- void configure(Session s,double height,boolean persistent){naturalLandmarks.reset();robot.clearVisualKeyframe();lastVisualAt=0;lastSpatialAt=0;landmark.reset();persistentMode=persistent;references.reset();session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();probeFloor.reset();lastProbeTs=-1;lastProbeAt=0;robot.clearLocalizationProbe();robot.floorSource("waiting");depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;depthFrames=new DepthFrames();robot.depthDiagnostics(depthFrames.counts());lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
+ void configure(Session s,double height,boolean persistent){naturalLandmarks.reset();robot.clearVisualKeyframe();lastVisualAt=0;lastSpatialAt=0;landmark.reset();persistentMode=persistent;references.reset();session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();probeFloor.reset();lastProbeTs=-1;lastProbeAt=0;robot.clearLocalizationProbe();robot.floorSource("waiting");room=new RoomCapture();lastRoomAt=0;fullDepth=s!=null&&s.getConfig().getDepthMode()==Config.DepthMode.AUTOMATIC;depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;depthFrames=new DepthFrames();robot.depthDiagnostics(depthFrames.counts());lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
  @Override public void onSurfaceCreated(GL10 gl,EGLConfig config){int[] t=new int[1];GLES20.glGenTextures(1,t,0);texture=t[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}
  @Override public void onSurfaceChanged(GL10 gl,int width,int height){GLES20.glViewport(0,0,width,height);}
  @Override public void onDrawFrame(GL10 gl){
@@ -102,10 +102,18 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private void previewFrame(Frame f,Camera c,long t,Pose origin,RobotLink.PoseSample pose){
   boolean show=robot.previewRequested()&&t-lastPreview>=500;
   boolean learn=persistentMode&&origin!=null&&pose!=null&&t-lastVisualAt>=700;
-  if(!show&&!learn&&t-lastLumaAt<1000)return;
+  boolean capture=fullDepth&&persistentMode&&origin!=null&&pose!=null&&t-lastRoomAt>=450;
+  if(!capture&&!show&&!learn&&t-lastLumaAt<1000)return;
   try(Image image=f.acquireCameraImage()){
    if(t-lastLumaAt>=1000){lastLumaAt=t;int luma=sceneLuma(image);if(luma>=0)robot.sceneLuma(luma,t);}
    if(learn){lastVisualAt=t;JSONArray features=naturalLandmarks.capture(f,c,origin,image);if(features!=null)robot.setVisualKeyframe(new RobotLink.VisualKeyframe(++visualId,t,pose,features));}
+   if(capture){
+    lastRoomAt=t;
+    Pose local=origin.compose(c.getPose());
+    double floor=floorY==null?local.ty()-mountHeight:floorY;
+    JSONArray scan=room.capture(f,c,local,image,floor);
+    if(scan!=null)robot.setRoom(new RobotLink.DepthSample(++roomId,t,scan));
+   }
    if(show){lastPreview=t;byte[] jpg=toJpeg(image);if(jpg!=null){robot.jpeg(jpg);preview.show(jpg);}}
   }catch(NotYetAvailableException ignored){}catch(RuntimeException ignored){/* Preview failure is not tracking failure. */}
  }

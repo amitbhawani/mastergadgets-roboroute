@@ -74,7 +74,7 @@ export class RobotEngine{
  releaseOwner(id){this.own(id);this.stop('Control released — robot disarmed.',false);this.owner=null;this.beat=-Infinity;this.lastDriveSeq=-1;}
  newPhone(){this.localInput=null;this.localStableAt=-Infinity;this.fusion.reset();this.clearSpeed();this.announcement=null;this.commissioned=false;this.stop('Phone connected — disarmed.',false);this.lastRx=-Infinity;this.lastSeq=-1;this.lastDepth=-1;this.lastSonarSample=null;this.phone=null;this.sonarVerified=false;this.nearSeen=false;this.sonarSamples=[];}
  disconnect(){this.fusion.reset();this.localInput=null;this.localStableAt=-Infinity;this.locationFinder.reset();this.clearSpeed();this.commissioned=false;this.stop('Robot connection lost. Use physical cutoff if needed.',true);this.phone=null;this.lastRx=-Infinity;this.sonarVerified=false;this.nearSeen=false;this.sonarSamples=[];this.pose=null;}
- resetMapIdentity(){this.locationFinder.reset();this.visualMap.reset();this.fusion.reset();this.spatialModel.reset();this.homeNav.reset();this.persistentRequested=false;this.persistentFrame=null;this.markerless=false;this.localTransform=null;this.localInput=null;this.localStableAt=-Infinity;this.localLostAt=null;this.mapConfirmed=false;this.mapInvalidated=false;this.historyGrid=null;this.restored=false;this.checkpointAt=-Infinity;this.checkpointRevision=-1;this.draftCheckpointAt=-Infinity;this.wheelCalibration=new WheelCalibration();}
+ resetMapIdentity(){this.restReference=null;this.lastMovingAt=-Infinity;this.locationFinder.reset();this.visualMap.reset();this.fusion.reset();this.spatialModel.reset();this.homeNav.reset();this.persistentRequested=false;this.persistentFrame=null;this.markerless=false;this.localTransform=null;this.localInput=null;this.localStableAt=-Infinity;this.localLostAt=null;this.mapConfirmed=false;this.mapInvalidated=false;this.historyGrid=null;this.restored=false;this.checkpointAt=-Infinity;this.checkpointRevision=-1;this.draftCheckpointAt=-Infinity;this.wheelCalibration=new WheelCalibration();}
  get mapReady(){return !this.persistentRequested||this.mapConfirmed&&!this.mapInvalidated&&(this.persistentFrame===HOME_FRAME&&this.phone?.landmarkState==='landmark-locked'||this.persistentFrame===LOCAL_FRAME&&!!this.localTransform&&this.phone?.landmarkState==='local-tracking');}
  bindHomeFrame(frame=HOME_FRAME){
   this.locationFinder.reset();
@@ -132,8 +132,9 @@ export class RobotEngine{
  }
  restoreRecognizedLocation(){
   if(!this.localMapReady||!this.visualMap.alignment(this.now(),this.localInput.pose))return false;
+  if(this.locationFinder.live&&['ambiguous','checking','match-error','match-timeout'].includes(this.locationFinder.result.status))return false;
   const input=this.localInput,match=this.confirmedLocalAlignment(this.now(),input.pose);
-  if(!match||!validPose(match.pose)||!this.store?.hasPersistent?.(LOCAL_FRAME))return false;
+  if(!match||!validPose(match.pose)||!this.locationFinder.saved||!this.locationFinder.savedProfile)return false;
   const a=alignment(match.local,match.pose);
   // Recognition restores coordinates only; it neither claims a controller nor
   // clears any stop latch. A previous journey is never silently restarted.
@@ -167,9 +168,9 @@ export class RobotEngine{
   if(!this.checkpointLocalMap(true)){this.stop('Map recovery held: checkpoint failed.',true);return false;}
   // Existing map and route library are already durably checkpointed. Drop the
   // transform, not the map. Reacquire from natural views or measured geometry.
-  this.localTransform=null;this.persistentFrame=null;this.mapConfirmed=false;this.localInput=null;this.localStableAt=-Infinity;
+  this.restReference=null;this.localTransform=null;this.persistentFrame=null;this.mapConfirmed=false;this.localInput=null;this.localStableAt=-Infinity;
   this.lastKnownPose=null;this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;this.lastDepth=-1;this.clearSpeed();
-  this.locationFinder.reset();this.visualMap.confirmed=null;this.visualMap.consensus.last=null;this.homeNav.reset();
+  this.locationFinder.reset();this.visualMap.cancelRecognition();this.fusion.reset();this.homeNav.reset();
   this.localLostAt=null;this.mapVersion++;this.status='Tracking paused — locating robot on existing saved map. No motion authorized.';
   return true;
  }
@@ -198,10 +199,30 @@ export class RobotEngine{
   this.persistentRequested=this.persistentRequested||v.persistentRequested===true;
   if(v.markerlessSupported===true&&this.persistentRequested)this.markerless=true;
   if(this.markerless){
+   // A local AR origin can outlive a pickup. Refuse to project the new view
+   // into stored coordinates if the chassis moved with stationary encoders.
+   const wheelsStill=this.phone.rpmFresh&&this.phone.rpm?.every(n=>Math.abs(n)<3);
+   if(!wheelsStill||motion(this.cmd)||motion(this.manualDemand)){
+    this.restReference=null;this.lastMovingAt=t;
+   }
    const validLocal=v.mapFrame===LOCAL_FRAME&&this.phone.landmarkState==='local-tracking'&&this.phone.tracking&&validPose(v.pose)&&finite(v.poseAge,0,POSE_TTL)&&finite(v.poseCaptureMs,0,Number.MAX_SAFE_INTEGER);
    if(['local-anchor-lost','landmark-anchor-lost'].includes(this.phone.landmarkState)&&!this.mapInvalidated)this.invalidateMap('Local AR anchor lost — restart tracking and find the saved map. No automatic motion.');
+   if(validLocal&&!this.armed&&this.persistentFrame===LOCAL_FRAME&&this.mapConfirmed&&wheelsStill&&t-this.lastMovingAt>900){
+    const ref=this.restReference;
+    if(ref&&(dist(ref,v.pose)>.18||Math.abs(wrap(ref.yaw-v.pose.yaw))>.35)){
+     this.stop('Unexpected movement while parked. Checking location.',true);
+     if(!this.suspendLocalAlignment()){this.mapInvalidated=true;this.mapConfirmed=false;}
+     this.pose=null;this.poseAt=-Infinity;this.depthAt=-Infinity;return;
+    }
+    this.restReference??={...v.pose};
+   }
    if(validLocal)this.localLostAt=null;
    else this.localLostAt??=t;
+   // A direct-drive command previously kept the phone ineligible for
+   // recovery forever. Freeze the partial journal before disarming.
+   if(!validLocal&&this.journal.current&&this.rcManual&&t-this.localLostAt>=650){
+    this.journal.observe(v,t);this.stop('Tracking lost. Drive interrupted. Finding location again.',true);
+   }
    if(!validLocal&&this.localLostAt!==null&&t-this.localLostAt>=1800&&!this.armed&&this.mapConfirmed&&!this.mapInvalidated&&this.store?.hasPersistent?.(LOCAL_FRAME))this.suspendLocalAlignment();
    if(validLocal&&!this.mapInvalidated){
     const raw={x:v.pose.x,z:v.pose.z,yaw:v.pose.yaw},at=t-v.poseAge;
@@ -282,6 +303,9 @@ export class RobotEngine{
    this.lastDepth=v.depthId;this.depthAt=t-v.depthAge;this.grid.evidence(v.points,t-v.depthAge);this.mapVersion++;
   }
   this.journal.observe(v,t);
+  if(this.journal.current&&this.rcManual&&(!this.mapReady||!this.tracking)){
+   this.cmd={...ZERO};this.manualDemand={...ZERO};this.holdUntil=0;this.transmit(true);
+  }
   this.locationFinder.observe(v,t);
   this.visualMap.observe(v,t);
   this.spatialModel.observe(v,t);
@@ -414,6 +438,7 @@ export class RobotEngine{
  }
  setGeometry(id,radius){this.own(id);check(!this.armed&&this.mode==='idle'&&!Object.keys(this.routes).length,'Set robot footprint before teaching.');check(finite(radius,.22,.65),'Enter the measured enclosing radius between 22 and 65 cm.');this.grid.radius=radius;}
  manual(id,l,r,seq){this.own(id);check(this.armed&&!this.locked&&this.hardware()&&['idle','recording'].includes(this.mode),this.phone?.bumper?'Bumper activated. Inspect before enabling.':this.locked?this.status:'Enable manual driving first.');check(Number.isSafeInteger(seq)&&seq>this.lastDriveSeq,'Old control event.');this.lastDriveSeq=seq;check(finite(l,-this.cap,this.cap)&&finite(r,-this.cap,this.cap),'Invalid command.');
+  if(this.rcManual&&this.journal.current&&(l||r)&&(!this.mapReady||!this.tracking))throw Error('Mapping paused. Release direction and wait for tracking.');
   if(this.mode==='recording'&&!this.teachingHealthy()){this.teachingStop('Route recording paused — live tracking or sonar lost.');throw Error(this.status);}
   if(this.rcManual&&this.pausedRecord?.autoContinue&&!this.teachingHealthy())throw Error('Route held — wait for live tracking and sonar.');
   if(this.bench){const problem=this.batteryProblem();if(problem){this.stop(problem,true);throw Error(problem);}}
@@ -583,6 +608,7 @@ export class RobotEngine{
   const t=this.now(),dt=t-this.lastTick;this.lastTick=t;this.expireOwner();
   if(this.armed&&(!this.hardware()||!this.owner||t-this.beat>LEASE||dt>400))this.stop('Safety timeout — stopped.',true);
   if(this.armed&&this.bench){const problem=this.batteryProblem();if(problem)this.stop(problem,true);}
+  if(this.journal.current&&this.rcManual&&!this.tracking&&motion(this.cmd))this.stop('Mapping signal expired. Drive paused.',true);
   if(this.armed&&this.bench&&t>this.benchUntil)this.stop('Lifted-wheel test ended.',false);
   if(this.armed&&!this.bench&&!(this.rcManual?this.rcHealthy():this.floorHealthy()&&this.tracking))this.stop(this.batteryProblem()||'Live hardware telemetry or required tracking lost — stopped.',true,!this.rcManual&&this.hardware()&&!this.batteryProblem()&&(!this.tracking||this.phone.sonar===null||t-this.sonarAt>SONAR_TTL));
   if(this.armed&&this.rcManual){const problem=this.phone.directHold&&motion(this.manualDemand)?'Front sonar or phone sensor hold — release arrows and retry when clear.':this.rcFrontProblem(this.manualDemand.l,this.manualDemand.r);if(problem)this.holdRCFront(problem);else if(!this.rcFrontBlocked&&!motion(this.manualDemand)&&this.status.startsWith('Front sonar ')&&this.phone.sonar>this.rcFrontStop)this.status='Direct RC ready — forward stop at '+this.rcFrontStop+' cm.';}

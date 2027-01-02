@@ -36,6 +36,8 @@ final class RobotLink {
  void depthDiagnostics(long[] v){depthCounters=v;}
  private volatile DepthSample depth;
  private volatile LocalizationProbe localizationProbe;
+ private volatile DepthSample room;private long sentRoom=-1;
+ void setRoom(DepthSample sample){room=sample;}
  private volatile DepthSample spatialSample;private long lastSpatialSent=-1;
  private volatile VisualKeyframe visualKeyframe;private long lastVisualSent=-1;private volatile PhoneInertial inertial;
  private long lastProbeSent=-1;
@@ -72,6 +74,7 @@ final class RobotLink {
  void setVisualKeyframe(VisualKeyframe k){visualKeyframe=k;}
  void clearVisualKeyframe(){visualKeyframe=null;}
  void setInertial(PhoneInertial i){inertial=i;}
+ boolean trackingHealthy(){PoseSample p=pose;return p!=null&&now()-p.time<500&&"tracking".equals(trackingState);}
  boolean stoppedForRecovery(){return command.mode.equals("disarmed")&&floorRecoveryStationary()&&!bumper;}
  boolean terminalTrackingFailure(){return trackingState.equals("camera-bad_state")||trackingState.equals("anchor-stopped")||trackingState.equals("anchor-paused")||trackingState.equals("anchor-disagreement");}
  void setLocalizationProbe(LocalizationProbe p){localizationProbe=p;}
@@ -83,7 +86,7 @@ final class RobotLink {
   boolean moving(){return l!=0||r!=0;}
  }
  RobotLink(UI ui,boolean initiallyLocked){this.ui=ui;localLocked=initiallyLocked;if(initiallyLocked)stopReason="Local STOP still latched. Inspect robot." ;try{speaker=new ToneGenerator(AudioManager.STREAM_MUSIC,65);}catch(RuntimeException ignored){}io.scheduleAtFixedRate(this::loopSafe,0,100,TimeUnit.MILLISECONDS);}
- synchronized void newSession(boolean persistent){spatialSample=null;lastSpatialSent=-1;visualKeyframe=null;lastVisualSent=-1;localizationProbe=null;lastProbeSent=-1;navSpeedBase=null;navOverspeed=false;pose=null;depth=null;persistentRequested=persistent;landmarkState=persistent?"local-waiting":"temporary";session=UUID.randomUUID().toString();pose=null;depth=null;trackingState="waiting";depthState="waiting";floorSource="waiting";depthPoints=depthFloorPoints=0;lastDepthSent=-1;depthSupported=false;recover("New AR session; reconnecting safely.");}
+ synchronized void newSession(boolean persistent){room=null;sentRoom=-1;spatialSample=null;lastSpatialSent=-1;visualKeyframe=null;lastVisualSent=-1;localizationProbe=null;lastProbeSent=-1;navSpeedBase=null;navOverspeed=false;pose=null;depth=null;persistentRequested=persistent;landmarkState=persistent?"local-waiting":"temporary";session=UUID.randomUUID().toString();pose=null;depth=null;trackingState="waiting";depthState="waiting";floorSource="waiting";depthPoints=depthFloorPoints=0;lastDepthSent=-1;depthSupported=false;recover("New AR session; reconnecting safely.");}
  void setActive(boolean v){active=v;if(!v)recover("Phone paused — stopped.");}
  void setPose(PoseSample p){
   PoseSample base=navSpeedBase;
@@ -105,7 +108,7 @@ final class RobotLink {
  boolean floorRecoveryStationary(){long t=now();Command c=command;return !c.moving()&&port!=null&&rpmAt>0&&t-rpmAt<=1200&&Math.abs(rpmL)<3&&Math.abs(rpmR)<3;}
  void sceneLuma(int value,long at){sceneLuma=value;sceneAt=at;}
  void trackingLost(){trackingLost("camera-paused");}
- void trackingLost(String reason){spatialSample=null;visualKeyframe=null;trackingState=reason;depthState="tracking-lost";pose=null;depth=null;if(command.moving()&&!command.mode.equals("bench")&&!command.mode.equals("direct"))recover("Tracking lost — stopped.");}
+ void trackingLost(String reason){room=null;spatialSample=null;visualKeyframe=null;trackingState=reason;depthState="tracking-lost";pose=null;depth=null;if(command.moving()&&!command.mode.equals("bench")&&!command.mode.equals("direct"))recover("Tracking lost — stopped.");}
  public void serial(UsbSerialPort p){
   recover("USB changed; waiting for hardware.");synchronized(writeLock){port=p;}board="";parts=Collections.emptySet();sonarAt=voltageAt=0;sonar=voltage=Double.NaN;rpmL=rpmR=Double.NaN;rpmAt=0;lastProbe=0;
   synchronized(serialBuffer){serialBuffer.setLength(0);}
@@ -289,7 +292,10 @@ final class RobotLink {
    if(sendVisual)j.put("visualKeyframe",new JSONObject().put("id",k.id).put("age",sampleNow-k.time).put("pose",new JSONObject().put("x",k.pose.x).put("z",k.pose.z).put("yaw",k.pose.yaw)).put("features",k.features));
    PhoneInertial sensor=inertial;JSONObject imu=sensor==null?null:sensor.snapshot(sampleNow);if(imu!=null)j.put("imu",imu);
    int b=ui.battery();if(b>=0&&b<=100)j.put("phoneBattery",b);
-   if(!socket.send(j.toString()))lost(socket);else {if(sendDepth)lastDepthSent=d.id;if(sendProbe)lastProbeSent=probe.id;if(sendVisual)lastVisualSent=k.id;if(sendSpatial)lastSpatialSent=spatial.id;}
+   DepthSample scan=room;
+   boolean sendRoom=scan!=null&&scan.id!=sentRoom&&p!=null&&sampleNow-scan.time>=0&&sampleNow-scan.time<350&&socket.queueSize()<32000;
+   if(sendRoom)j.put("sceneId",scan.id).put("sceneAge",sampleNow-scan.time).put("sceneCm",scan.points);
+   if(!socket.send(j.toString()))lost(socket);else {if(sendRoom)sentRoom=scan.id;if(sendDepth)lastDepthSent=d.id;if(sendProbe)lastProbeSent=probe.id;if(sendVisual)lastVisualSent=k.id;if(sendSpatial)lastSpatialSent=spatial.id;}
   }catch(Exception ignored){}
  }
  void jpeg(byte[] b){WebSocket socket=ws;if(previewRequested&&socketReady&&socket!=null&&socket.queueSize()<100000&&b.length<250000)socket.send(okio.ByteString.of(b));}

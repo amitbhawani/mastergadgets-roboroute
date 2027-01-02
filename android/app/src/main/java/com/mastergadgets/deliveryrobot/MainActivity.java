@@ -82,7 +82,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
  }
  @Override protected void onPause(){resumed=false;inertial.stop();prepareHandler.removeCallbacks(usbRetry);if(tts!=null)tts.stop();robot.setActive(false);stopAr();closeUsb();super.onPause();}
  @Override protected void onDestroy(){prepareHandler.removeCallbacksAndMessages(null);try{unregisterReceiver(usbEvents);}catch(Exception ignored){}closeUsb();robot.close();if(tts!=null){tts.stop();tts.shutdown();}super.onDestroy();}
- private long terminalFailureSince=0,lastArRecovery=0;private int arRecoveryCount=0;
+ private long terminalFailureSince=0,lastArRecovery=0,healthySince=0;private int arRecoveryCount=0;
  private final Runnable usbRetry=new Runnable(){public void run(){
   if(!resumed)return;
   if(port!=null&&!robot.hasUsbPort())closeUsb();
@@ -92,9 +92,9 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   // pauses. Both sides disarm and require a verified new-map alignment.
   long now=RobotLink.now();
   if(session!=null&&robot.terminalTrackingFailure()&&robot.stoppedForRecovery()){
-   if(terminalFailureSince==0)terminalFailureSince=now;
+   healthySince=0;if(terminalFailureSince==0)terminalFailureSince=now;
    if(now-terminalFailureSince>=6000&&now-lastArRecovery>=30000&&arRecoveryCount<2){arRecoveryCount++;lastArRecovery=now;terminalFailureSince=0;stopAr();startAr();}
-  }else terminalFailureSince=0;
+  }else{terminalFailureSince=0; if(robot.trackingHealthy()){if(healthySince==0)healthySince=now; if(now-healthySince>=60000)arRecoveryCount=0;}else healthySince=0;}
   prepareHandler.postDelayed(this,3000);
  }};
  private void prepareRobot(){
@@ -139,7 +139,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
    double cm=Double.parseDouble(height.getText().toString());if(cm<8||cm>100){status("Measure the lens height and enter 8–100 cm.");return;}
    if(ArCoreApk.getInstance().requestInstall(this,!installRequested)==ArCoreApk.InstallStatus.INSTALL_REQUESTED){installRequested=true;return;}
    session=new Session(this);Config config=new Config(session);config.setFocusMode(Config.FocusMode.AUTO);config.setPlaneFindingMode(Config.PlaneFindingMode.HORIZONTAL);
-   config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);boolean raw=session.isDepthModeSupported(Config.DepthMode.RAW_DEPTH_ONLY);boolean depth=raw||session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);if(depth)config.setDepthMode(raw?Config.DepthMode.RAW_DEPTH_ONLY:Config.DepthMode.AUTOMATIC);boolean usePersistent=persistent.isChecked();
+   config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);boolean full=session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);boolean depth=full||session.isDepthModeSupported(Config.DepthMode.RAW_DEPTH_ONLY);if(depth)config.setDepthMode(full?Config.DepthMode.AUTOMATIC:Config.DepthMode.RAW_DEPTH_ONLY);boolean usePersistent=persistent.isChecked();
    session.configure(config);
    getPreferences(MODE_PRIVATE).edit().putString("height",height.getText().toString()).apply();
    robot.newSession(usePersistent);robot.setDepthSupported(depth);camera.configure(session,cm/100,usePersistent);session.resume();gl.onResume();status(depth?"ARCore started. Move slowly to observe textured floor.":"ARCore started; depth unavailable, autonomous mode disabled.");

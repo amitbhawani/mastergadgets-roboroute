@@ -8,11 +8,16 @@ import {validKeyframe,validateKeyframes,transformKeyframe,addKeyframe} from './v
 export class VisualMap {
  constructor(e){this.e=e;this.reset();}
  reset(){this.worker?.terminate();this.worker=null;this.generation=(this.generation||0)+1;this.frames=[];this.loaded=false;this.readFailed=false;this.lastId=-1;this.lastAt=-Infinity;this.lastSave=-Infinity;this.result={status:'waiting'};this.consensus=new MatchConsensus();this.confirmed=null;}
+ cancelRecognition(){
+  this.worker?.terminate();this.worker=null;this.generation++;
+  this.consensus=new MatchConsensus();this.confirmed=null;this.result={status:'waiting'};
+ }
  get file(){return this.e.store?.file?this.e.store.file+'.visual-local-v1':null;}
  load(){if(this.loaded)return;this.loaded=true;const f=this.file;if(!f)return;try{const a=JSON.parse(fs.readFileSync(f,'utf8'));if(a.format===1&&validateKeyframes(a.frames))this.frames=a.frames;else this.readFailed=true;}catch(e){if(e.code!=='ENOENT')this.readFailed=true;}}
  save(){if(!this.file||this.readFailed)return false;try{fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});const tmp=this.file+'.tmp';fs.writeFileSync(tmp,JSON.stringify({format:1,frames:this.frames}),{mode:0o600});fs.renameSync(tmp,this.file);return true;}catch{return false;}}
  observe(v,t){
   const e=this.e,f=e.phone;
+  if(!e.localMapReady&&!e.mapReady&&(this.worker||this.confirmed||this.consensus.last))this.cancelRecognition();
   if(!e.markerless||!e.persistentRequested||!f?.usb||f.bumper||!e.localInput||e.mapInvalidated)return;
   this.load();
   const probe=v.visualKeyframe;
