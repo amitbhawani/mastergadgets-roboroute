@@ -46,6 +46,7 @@ final class RollingAnchors<A,P> {
  void reset(){
   for(Ref r:refs)try{a.detach(r.anchor);}catch(RuntimeException ignored){}
   if(pending!=null)try{a.detach(pending.anchor);}catch(RuntimeException ignored){}
+  if(!initialized&&active!=null)try{a.detach(active.anchor);}catch(RuntimeException ignored){}
   refs.clear();active=null;pending=null;lastCamera=null;lastAt=-1;lastCreate=-10000;pendingStarted=-1;pendingCheck=-1;overlap=0;initialized=false;loss="anchor-paused";
  }
  private void discardPending(){if(pending!=null)try{a.detach(pending.anchor);}catch(RuntimeException ignored){}pending=null;overlap=0;pendingStarted=-1;pendingCheck=-1;}
@@ -62,12 +63,15 @@ final class RollingAnchors<A,P> {
    if(!tracked(active)){if(a.state(active.anchor)==State.STOPPED){try{a.detach(active.anchor);}catch(RuntimeException ignored){}active=null;loss="anchor-stopped";}return null;}
    initialized=true;remember(active,now);
   }
+  if(lastAt>=0&&(now<lastAt||now-lastAt>1800)){
+   discardPending();loss="anchor-disagreement";return null;
+  }
   // A backup is previously aligned, never freshly established without overlap.
   if(!tracked(active)){
    Ref alternate=null;
    if(lastCamera!=null&&lastAt>=0&&now-lastAt<=2000){
     double dt=Math.max(0,now-lastAt)/1000.0;
-    for(Ref r:refs)if(r!=active&&tracked(r)){
+    for(Ref r:refs)if(r!=active&&tracked(r)&&now-r.lastGood<=2000){
      P candidate=a.compose(r.localFromWorld(),camera);
      if(!agrees(candidate,lastCamera,.13+1.1*dt,.22+2.0*dt))continue;
      if(alternate==null||r.lastGood>alternate.lastGood)alternate=r;
@@ -84,6 +88,8 @@ final class RollingAnchors<A,P> {
    if(!agrees(localCamera,lastCamera,.15+1.2*dt,.30+2.2*dt)){loss="anchor-disagreement";discardPending();return null;}
   }
   active.lastGood=now;
+  // Renew a fallback only while it agrees with the currently tracked pose.
+  for(Ref r:refs)if(r!=active&&tracked(r)&&agrees(a.compose(r.localFromWorld(),camera),localCamera,OVERLAP_METRES,OVERLAP_RADIANS))r.lastGood=now;
   if(pending!=null){
    if(now-pendingStarted>4000||a.state(pending.anchor)==State.STOPPED)discardPending();
    else if(tracked(pending)&&now-pendingCheck>=80){

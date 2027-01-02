@@ -11,3 +11,12 @@ test('offline audit reports raw depth coverage and does not convert observations
  const rows=[1,2,3].map((n)=>({kind:'telemetry',ms:n*100,sample:{session:'a',tracking:true,pose:p,poseAge:0,depthId:n===3?2:n,depthAge:0,points,sonar:250,sonarAge:n===3?900:0}}));
  const r=auditTrace(rows);assert.equal(r.freshUniqueDepth,2);assert.equal(r.duplicateDepth,1);assert.equal(r.staleSonar,1);assert.equal(r.fullFootprints,0);assert.match(r.hardwareAcceptance,/NOT ESTABLISHED/);
 });
+
+test('drive after localization failure is reported separately from actual depth coverage',()=>{
+ const v={tracking:true,pose:{x:0,z:0,yaw:0},poseAge:0,trackingState:'tracking',depthState:'waiting-fresh-depth',floorSource:'waiting'};
+ const a=auditTrace([{kind:'telemetry',sample:v,ms:0},{kind:'command',ms:500,sample:{l:1,r:1}},
+ {kind:'telemetry',ms:14700,sample:{...v,tracking:false,trackingState:'anchor-paused',rpm:[45,45],rpmAge:5}},
+ {kind:'command',ms:14800,sample:{l:1,r:1}}]);
+ assert.equal(a.msToTrackingLoss,14200);assert.equal(a.depthPackets,0);assert.equal(a.commandsWhileUntracked,1);
+ assert.equal(a.wheelReportsWithoutPose,1);assert.equal(a.fullFootprints,0);
+});

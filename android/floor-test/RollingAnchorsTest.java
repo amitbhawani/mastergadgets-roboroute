@@ -31,7 +31,7 @@ public final class RollingAnchorsTest {
   current.s=RollingAnchors.State.PAUSED;
   P c=camera(2*Math.PI);check(r.update(c,12900)!=null,"overlapping fallback failed");
   for(A x:a.anchors)if(!x.detached)x.s=RollingAnchors.State.PAUSED;
-  check(r.update(c,13000)==null,"all paused accepted");r.reset();
+  check(r.update(c,13000)==null,"all paused accepted");current.s=RollingAnchors.State.TRACKING;check(r.update(c,15800)==null,"stale map accepted after long pause");r.reset();
   check(a.anchors.stream().allMatch(x->x.detached),"anchors leaked");
   Adapter b=new Adapter();RollingAnchors<A,P> q=new RollingAnchors<>(b);
   q.update(new P(0,0,0),0);

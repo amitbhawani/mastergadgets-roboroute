@@ -15,6 +15,7 @@ export class SensorTrace {
   this.bytes+=count;this.stream.write(line);return true;
  }
  sample(v){if(v?.type!=='telemetry')return false;const entry=Object.fromEntries(SAFE_KEYS.filter(k=>Object.hasOwn(v,k)).map(k=>[k,v[k]]));
+  if(Array.isArray(v.depthCounters)&&v.depthCounters.length===10&&v.depthCounters.every(Number.isSafeInteger))entry.depthCounters=v.depthCounters;
   entry.spatialCount=Array.isArray(v.spatialPoints)?v.spatialPoints.length:0;entry.spatialId=Number.isSafeInteger(v.spatialId)?v.spatialId:null;entry.spatialAge=Number.isFinite(v.spatialAge)?v.spatialAge:null;entry.visualCount=Array.isArray(v.visualKeyframe?.features)?v.visualKeyframe.features.length:0;
   return this.write({kind:'telemetry',sample:entry});
  }

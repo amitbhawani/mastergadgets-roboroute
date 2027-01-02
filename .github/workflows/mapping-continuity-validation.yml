@@ -1,7 +1,7 @@
 name: Mapping continuity validation (no release)
 on:
   push:
-    branches: [mapping-continuity-validation]
+    branches: [mapping-continuity-validation, room-lap-validation]
 permissions:
   contents: read
 jobs:
@@ -33,7 +33,8 @@ jobs:
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
       - run: |
-          javac -d /tmp/rr-anchor android/app/src/main/java/com/mastergadgets/deliveryrobot/RollingAnchors.java android/floor-test/RollingAnchorsTest.java
+          javac -d /tmp/rr-anchor android/app/src/main/java/com/mastergadgets/deliveryrobot/RollingAnchors.java android/floor-test/RollingAnchorsTest.java android/app/src/main/java/com/mastergadgets/deliveryrobot/DepthFrames.java android/floor-test/DepthFramesTest.java
+          java -cp /tmp/rr-anchor com.mastergadgets.deliveryrobot.DepthFramesTest
           java -cp /tmp/rr-anchor com.mastergadgets.deliveryrobot.RollingAnchorsTest
       - run: gradle -p android :app:assembleDebug --no-daemon --stacktrace
       - run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk'

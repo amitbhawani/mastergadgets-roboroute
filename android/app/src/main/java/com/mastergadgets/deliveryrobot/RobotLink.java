@@ -32,6 +32,8 @@ final class RobotLink {
  private volatile Set<String> parts=Collections.emptySet();
  private volatile String session=UUID.randomUUID().toString();
  private volatile PoseSample pose;
+ private volatile long[] depthCounters=new long[10];
+ void depthDiagnostics(long[] v){depthCounters=v;}
  private volatile DepthSample depth;
  private volatile LocalizationProbe localizationProbe;
  private volatile DepthSample spatialSample;private long lastSpatialSent=-1;
@@ -276,6 +278,7 @@ final class RobotLink {
    if(Double.isFinite(rpmL)&&Double.isFinite(rpmR))j.put("rpm",new JSONArray().put(rpmL).put(rpmR)).put("rpmAge",sampleNow-sampleRpmAt).put("rpmCaptureMs",sampleRpmAt);
    PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("floorSource",floorSource).put("trackingState",trackingState).put("persistentRequested",persistentRequested).put("landmarkState",landmarkState).put("mapFrame",persistentRequested&&"local-tracking".equals(landmarkState)?"mg-home-local-v1":"").put("usbDescription",usbDescription).put("depthPoints",depthPoints).put("depthFloorPoints",depthFloorPoints).put("stopReason",stopReason).put("autoReconnectSupported",true).put("localStop",localLocked).put("directManualSupported",true).put("rcManualSupported",true).put("rcPower80Supported",true).put("straightTestSupported",true).put("exploreSupported",true).put("mapNavigationSupported",true).put("markerlessSupported",true).put("directHold",directHold).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
    if(p!=null)j.put("pose",new JSONObject().put("x",p.x).put("z",p.z).put("yaw",p.yaw)).put("poseAge",Math.max(0,sampleNow-p.time)).put("poseCaptureMs",p.time);
+   j.put("depthCounters",new JSONArray(depthCounters));
    DepthSample d=depth;boolean sendDepth=d!=null&&d.id!=lastDepthSent&&sampleNow-d.time>=0&&sampleNow-d.time<1600;if(sendDepth){j.put("depthId",d.id).put("depthAge",sampleNow-d.time).put("points",d.points);}
    LocalizationProbe probe=localizationProbe;boolean sendProbe=probe!=null&&probe.id!=lastProbeSent&&sampleNow-probe.time>=0&&sampleNow-probe.time<1200&&floorRecoveryStationary();
    j.put("localizationProbeSupported",true).put("localizationProbeLive",probe!=null&&sampleNow-probe.time>=0&&sampleNow-probe.time<1200&&floorRecoveryStationary());

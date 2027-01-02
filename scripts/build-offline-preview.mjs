@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
 const code=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
-const mods=['engine.mjs','home-navigation.mjs','location-finder.mjs','map-first.mjs','navigation.mjs','odometry.mjs','explore.mjs','relocalize.mjs','route-store.mjs','simulator.mjs','sensor-model.mjs'];
+const mods=['engine.mjs','drive-journal.mjs','local-map-frame.mjs','visual-map.mjs','motion-fusion.mjs','spatial-model.mjs','visual-localization.mjs','home-navigation.mjs','location-finder.mjs','map-first.mjs','navigation.mjs','odometry.mjs','explore.mjs','relocalize.mjs','route-store.mjs','simulator.mjs','sensor-model.mjs'];
 const imports=Object.fromEntries(mods.map(p=>['rr/'+p,code(read(p).replace(/(['"])\.\/(\w[\w.-]*\.mjs)\1/g,"'rr/$2'"))]));
 for(const m of ['node:fs','node:path'])imports[m]=code('export default new Proxy({}, {get(){throw Error("Filesystem unavailable in offline demo")}});');
 imports['node:worker_threads']=code('export class Worker {constructor(){throw Error("Relocalization worker available on Mac only")}}');
