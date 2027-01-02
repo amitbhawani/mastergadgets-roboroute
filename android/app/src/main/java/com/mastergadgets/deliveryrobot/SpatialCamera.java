@@ -26,7 +26,17 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private volatile double mountHeight=.25;
  private int texture=-1;private long lastPreview=0,lastDepthAt=0,lastDepthTs=-1,depthId=0,lastFrameTs=-1,lastFloorScanAt=0,lastLumaAt=0;
  private Float floorY=null;
- private Anchor origin;
+ private final RollingAnchors<Anchor,Pose> references=new RollingAnchors<>(new RollingAnchors.Adapter<Anchor,Pose>(){
+  public Anchor createNear(Pose camera){return session.createAnchor(Pose.makeTranslation(camera.tx(),camera.ty(),camera.tz()));}
+  public RollingAnchors.State state(Anchor anchor){return RollingAnchors.State.valueOf(anchor.getTrackingState().name());}
+  public Pose pose(Anchor anchor){return anchor.getPose();}
+  public Pose identity(){return Pose.IDENTITY;}
+  public Pose compose(Pose a,Pose b){return a.compose(b);}
+  public Pose inverse(Pose a){return a.inverse();}
+  public double distance(Pose a,Pose b){return Math.sqrt(Math.pow(a.tx()-b.tx(),2)+Math.pow(a.ty()-b.ty(),2)+Math.pow(a.tz()-b.tz(),2));}
+  public double angle(Pose a,Pose b){float[] x=a.getRotationQuaternion(),y=b.getRotationQuaternion();double dot=0;for(int i=0;i<4;i++)dot+=x[i]*y[i];return 2*Math.acos(Math.min(1,Math.abs(dot)));}
+  public void detach(Anchor anchor){anchor.detach();}
+ });
  private final NaturalLandmarks naturalLandmarks=new NaturalLandmarks();private long lastVisualAt=0,visualId=0,lastSpatialAt=0,spatialId=0;
  private final HomeLandmark landmark=new HomeLandmark();
  private boolean persistentMode;
@@ -38,7 +48,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private final RawFloorEvidence probeFloor=new RawFloorEvidence();
  private long probeId=0, lastProbeTs=-1, lastProbeAt=0;
  SpatialCamera(RobotLink robot,Preview preview){this.robot=robot;this.preview=preview;}
- void configure(Session s,double height,boolean persistent){naturalLandmarks.reset();robot.clearVisualKeyframe();lastVisualAt=0;lastSpatialAt=0;landmark.reset();persistentMode=persistent;if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();probeFloor.reset();lastProbeTs=-1;lastProbeAt=0;robot.clearLocalizationProbe();robot.floorSource("waiting");depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
+ void configure(Session s,double height,boolean persistent){naturalLandmarks.reset();robot.clearVisualKeyframe();lastVisualAt=0;lastSpatialAt=0;landmark.reset();persistentMode=persistent;references.reset();session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();probeFloor.reset();lastProbeTs=-1;lastProbeAt=0;robot.clearLocalizationProbe();robot.floorSource("waiting");depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
  @Override public void onSurfaceCreated(GL10 gl,EGLConfig config){int[] t=new int[1];GLES20.glGenTextures(1,t,0);texture=t[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}
  @Override public void onSurfaceChanged(GL10 gl,int width,int height){GLES20.glViewport(0,0,width,height);}
  @Override public void onDrawFrame(GL10 gl){
@@ -53,18 +63,16 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    try{
     if(c.getTrackingState()!=TrackingState.TRACKING){robot.clearLocalizationProbe();probeFloor.reset();robot.trackingLost("camera-"+c.getTrackingFailureReason().name().toLowerCase(java.util.Locale.ROOT));return;}
     Pose worldCamera=c.getPose();
-    // The ARCore anchor is local to this camera session. The Mac owns the
-    // saved-map alignment; no printed marker or cloud anchor is required.
-    if(origin==null)origin=s.createAnchor(Pose.makeTranslation(worldCamera.tx(),worldCamera.ty(),worldCamera.tz()));
-    Anchor frameAnchor=origin;
-    if(frameAnchor.getTrackingState()!=TrackingState.TRACKING){robot.clearLocalizationProbe();probeFloor.reset();if(persistentMode)robot.landmarkState(frameAnchor.getTrackingState()==TrackingState.STOPPED?"local-anchor-lost":"local-waiting");robot.trackingLost("anchor-"+frameAnchor.getTrackingState().name().toLowerCase(java.util.Locale.ROOT));return;}
+    // Maintain overlapping, verified local references; do not freeze the
+    // entire room map when the first Home anchor is no longer tracked.
+    Pose worldToOrigin=references.update(worldCamera,t);
+    if(worldToOrigin==null){robot.clearLocalizationProbe();probeFloor.reset();String why=references.loss();if(persistentMode)robot.landmarkState("anchor-stopped".equals(why)?"local-anchor-lost":"local-waiting");robot.trackingLost(why);return;}
     if(persistentMode)robot.landmarkState("local-tracking");
-    Pose worldToOrigin=frameAnchor.getPose().inverse();
     Pose p=worldToOrigin.compose(worldCamera);float[] forward=p.rotateVector(new float[]{0,0,-1});
     if(Math.hypot(forward[0],forward[2])<.65){robot.trackingLost("camera-angle");return;}
     // ARCore visual-inertial pose is independent of the floor plane. A
     // reflected/missing floor must never erase a valid home-frame position.
-    // Actual camera/anchor loss still invokes trackingLost above.
+    // Actual loss of every aligned reference still invokes trackingLost above.
     visualOrigin=worldToOrigin;visualPose=new RobotLink.PoseSample(p.tx(),p.tz(),Math.atan2(forward[2],forward[0]),t);robot.setPose(visualPose);
     Plane original=trackedParent(floorPlane);
     if(original!=null&&floorY!=null){

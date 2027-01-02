@@ -21,7 +21,8 @@ export class VisualMap {
   if(e.mapReady&&e.localTransform&&e.tracking){
    // Real measured scene landmarks, stamped in the *same* local AR coordinate
    // system as the current pose; never collect during localization or a jump.
-   if(e.poseSpeed>.25||e.angularSpeed>.45||t-this.lastSave<700||this.readFailed)return;
+   if(e.poseSpeed>.80||e.angularSpeed>1.1){this.result={status:'learning-motion-too-fast'};return;}
+   if(t-this.lastSave<700||this.readFailed)return;
    const k=transformKeyframe(probe,e.localTransform),next=addKeyframe(this.frames,k,e.homeNav.profile?.targets.home);
    if(next!==this.frames){const old=this.frames;this.frames=next;if(!this.save()&&this.file){this.frames=old;this.result={status:'map-write-error'};return;}this.lastSave=t;this.result={status:'learned'};}
    return;

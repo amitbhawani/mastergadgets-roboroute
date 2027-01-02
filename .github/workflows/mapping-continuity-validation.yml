@@ -1,0 +1,39 @@
+name: Mapping continuity validation (no release)
+on:
+  push:
+    branches: [mapping-continuity-validation]
+permissions:
+  contents: read
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: bash scripts/test-standalone-package.sh
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - run: |
+          javac -d /tmp/rr-anchor android/app/src/main/java/com/mastergadgets/deliveryrobot/RollingAnchors.java android/floor-test/RollingAnchorsTest.java
+          java -cp /tmp/rr-anchor com.mastergadgets.deliveryrobot.RollingAnchorsTest
+      - run: gradle -p android :app:assembleDebug --no-daemon --stacktrace
+      - run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk'

@@ -71,7 +71,7 @@ final class RobotLink {
  void clearVisualKeyframe(){visualKeyframe=null;}
  void setInertial(PhoneInertial i){inertial=i;}
  boolean stoppedForRecovery(){return command.mode.equals("disarmed")&&floorRecoveryStationary()&&!bumper;}
- boolean terminalTrackingFailure(){return trackingState.equals("camera-bad_state")||trackingState.equals("anchor-stopped");}
+ boolean terminalTrackingFailure(){return trackingState.equals("camera-bad_state")||trackingState.equals("anchor-stopped")||trackingState.equals("anchor-paused")||trackingState.equals("anchor-disagreement");}
  void setLocalizationProbe(LocalizationProbe p){localizationProbe=p;}
  void clearLocalizationProbe(){localizationProbe=null;}
  static final class Command{

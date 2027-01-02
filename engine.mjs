@@ -199,7 +199,7 @@ export class RobotEngine{
    if(['local-anchor-lost','landmark-anchor-lost'].includes(this.phone.landmarkState)&&!this.mapInvalidated)this.invalidateMap('Local AR anchor lost — restart tracking and find the saved map. No automatic motion.');
    if(validLocal)this.localLostAt=null;
    else this.localLostAt??=t;
-   if(!validLocal&&this.localLostAt!==null&&t-this.localLostAt>=1800&&!this.armed&&this.visualMap.frames.length>0)this.suspendLocalAlignment();
+   if(!validLocal&&this.localLostAt!==null&&t-this.localLostAt>=1800&&!this.armed&&this.mapConfirmed&&!this.mapInvalidated&&this.store?.hasPersistent?.(LOCAL_FRAME))this.suspendLocalAlignment();
    if(validLocal&&!this.mapInvalidated){
     const raw={x:v.pose.x,z:v.pose.z,yaw:v.pose.yaw},at=t-v.poseAge;
     const stopped=!this.armed&&this.phone.rpmFresh&&this.phone.rpm?.every(n=>Math.abs(n)<3);

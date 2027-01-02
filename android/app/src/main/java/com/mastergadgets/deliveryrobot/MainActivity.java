@@ -88,7 +88,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   if(port!=null&&!robot.hasUsbPort())closeUsb();
   if(port==null&&usbRequested){boolean present=false;for(UsbDevice d:usbManager.getDeviceList().values())if(d.getDeviceId()==pendingDeviceId){present=true;if(usbManager.hasPermission(d)){usbRequested=false;pendingDeviceId=-1;usbPermissionDenied=false;}break;}if(!present){usbRequested=false;pendingDeviceId=-1;usbPermissionDenied=false;}else if(usbRequested&&RobotLink.now()-usbRequestAt>30000){usbRequested=false;pendingDeviceId=-1;usbPermissionDenied=true;usbDescription("USB permission timed out. Tap Connect to retry.");}}
   if(port==null&&!usbPermissionDenied)openUsb();
-  // Restart only terminal ARCore failures, never chase ordinary texture/lighting
+  // Restart bounded, prolonged anchor failures, never chase ordinary texture/lighting
   // pauses. Both sides disarm and require a verified new-map alignment.
   long now=RobotLink.now();
   if(session!=null&&robot.terminalTrackingFailure()&&robot.stoppedForRecovery()){

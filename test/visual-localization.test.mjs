@@ -96,3 +96,26 @@ test('prolonged camera pause suspends alignment but preserves the saved map and 
  for(let i=0;i<23;i++)report(pose,{tracking:false,landmarkState:'local-waiting'});
  assert.equal(e.mapReady,false);assert.equal(e.persistentFrame,null);assert.ok(store.hasPersistent(LOCAL_FRAME));assert.ok(sent.every(c=>!c.l&&!c.r));
 });
+test('prolonged anchor pause preserves the map even before any natural landmarks were learned',t=>{
+ const {e,store,report,sent}=engine(t);for(let i=0;i<10;i++)report(pose);
+ e.confirmLocalMap('a'.repeat(32),'create');
+ assert.equal(e.visualMap.frames.length,0);
+ const saved=store.loadPersistent(LOCAL_FRAME,e.session,0);assert.ok(saved);
+ for(let i=0;i<23;i++)report(pose,{tracking:false,landmarkState:'local-waiting'});
+ assert.equal(e.mapReady,false);assert.equal(e.persistentFrame,null);
+ assert.deepEqual(store.loadPersistent(LOCAL_FRAME,e.session,0).grid.display(),saved.grid.display());
+ assert.ok(sent.every(c=>!c.l&&!c.r));
+});
+test('3D reports disclose invalid depth and never count an untracked observation',t=>{
+ const {e,report}=engine(t);for(let i=0;i<10;i++)report(pose);
+ e.confirmLocalMap('a'.repeat(32),'create');
+ const points=Array.from({length:20},(_,i)=>[pose.x+.5+i*.12,.45,pose.z+1]);
+ report(pose,{spatialId:1,spatialAge:0,spatialPoints:[[0,999,0],...points]});
+ assert.equal(e.spatialModel.state().accepted,1);
+ report(pose,{spatialId:2,spatialAge:0,spatialPoints:[[0,999,0]]});
+ assert.equal(e.spatialModel.state().status,'too few valid depth points');
+ report(pose,{tracking:false,landmarkState:'local-waiting',spatialId:3,spatialAge:0,spatialPoints:points});
+ assert.equal(e.spatialModel.state().status,'tracking paused');
+ assert.equal(e.spatialModel.state().accepted,1);
+ assert.equal(e.spatialModel.state().rejected,2);
+});
