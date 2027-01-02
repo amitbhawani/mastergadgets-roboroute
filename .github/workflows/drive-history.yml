@@ -1,0 +1,55 @@
+name: Master Map drive history
+on:
+  push:
+    branches: [oneplus-room-validation]
+    paths: ['.github/workflows/drive-history.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci && npm test
+      - run: bash scripts/test-standalone-package.sh
+      - name: Build and inspect Mac archive
+        run: |
+          bash scripts/package-master.sh
+          cd dist
+          app=RoboRoute-Master-Map-1.6.2
+          unzip -q "$app-Mac.zip"
+          test -x "$app/Open Drive History.command"
+          test -x "$app/Start-Live-Robot.command"
+          test -s "$app/drive-history.mjs"
+          test -s "$app/correlative-search.mjs"
+          sha256sum "$app-Mac.zip" | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-build
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+  package:
+    if: github.event.head_commit.message == 'Publish Master Map 1.6.2 with drive history'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-build
+      - name: Publish checked Mac build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          tag=v2.1.0-pilot.1.6.2
+          gh release create "$tag" RoboRoute-Master-Map-1.6.2-Mac.zip SHA256SUMS.txt --prerelease --target "$GITHUB_SHA" --title "Master Map 1.6.2 · Mac drive history" --notes "Keep Android 1.6.1. Standalone Mac build with local event records, compressed master map history, segmented sensor recordings, floor evidence and bounded position search. Supervised prototype. Autonomous return is unverified."
+          gh release view "$tag" --json url,assets

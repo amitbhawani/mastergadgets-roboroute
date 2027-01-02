@@ -6,6 +6,9 @@
 <div id="nextStep" class="next-step" role="status">Waiting for robot.</div><details class="metrics-details"><summary>Robot details</summary><div class="metrics">
  <div><small>Sonar</small><strong id="sonar">—</strong></div><div><small>Robot battery</small><strong id="battery">—</strong><small id="batteryDetail">Waiting for voltage</small></div><div><small>Wheel RPM L/R</small><strong id="rpm">—</strong></div><div><small>Tracking</small><strong id="tracking">—</strong></div><div><small>Depth</small><strong id="depth">—</strong></div><div><small>Phone battery</small><strong id="phoneBattery">—</strong></div>
 </div></details>
+<details id="driveLog" hidden><summary>Drive history <span id="recordState"></span></summary>
+<div id="historyCoverage"></div><div class="logTools"><input type="search" id="filterLog" placeholder="Search the latest 60 events" aria-label="Search drive history"><button type="button" id="exportLog">Save recent events</button></div>
+<div id="logRows"></div><small>Saved on this Mac. Red rings mark the robot’s position at a bumper report. Open Drive History in the app folder for earlier logs and compressed maps.</small></details>
 <section class="readiness" aria-label="Room mapping" hidden id="readiness">
 <div><small>Location</small><strong id="placeState"></strong></div>
 <div><small>Room capture</small><strong id="sceneState"></strong></div>

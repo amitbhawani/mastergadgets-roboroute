@@ -1,3 +1,4 @@
+import {DriveHistory} from './drive-history.mjs';
 import {SlamCapture,snapshot} from './slam-capture.mjs';
 import {Tablet} from './tablet.mjs';
 import {MasterRoom} from './master-room.mjs';
@@ -26,7 +27,7 @@ if(!fs.existsSync(keyFile))fs.writeFileSync(keyFile,key+'\n',{mode:0o600,flag:'w
 const pin=process.env.MG_PIN||String(crypto.randomInt(100,1000)),cookie=crypto.randomBytes(32).toString('hex');
 let bot=null,simulator=null,frame=null,frameAt=0,frameSeq=0;
 const mapper=args.includes('--room-mapper'),detailed=mapper||args.includes('--free-scan');
-const trace=!sim&&args.includes('--trace-sensors')?new SensorTrace(path.join(data,'private-sensor-trace-'+Date.now()+'.jsonl'),detailed?{detailed:true,maxBytes:256_000_000}:{}):null;
+const trace=!sim&&(mapper||args.includes('--trace-sensors'))?new SensorTrace(path.join(data,'private-sensor-trace-'+Date.now()+'.jsonl'),detailed?{detailed:true,continuous:mapper,maxBytes:mapper?64_000_000:256_000_000}:{}):null;
 const book=!sim&&detailed?new RoomBook(data):null;
 if(book)book.mapper=mapper;
 if(book&&mapper)snapshot(book);
@@ -67,6 +68,15 @@ function dispatch(a,id,v){
 }
 const master=book&&mapper?new MasterRoom(book):null;
 const tablet=master?new Tablet(engine):null;
+const history=master?new DriveHistory(data):null;
+if(history)history.checkpoint(book.dir);
+let pendingMap=false;
+function trackControl(){
+ if(!history)return;
+ history.lowSpace=trace?.lowSpace===true;
+ history.control(engine,tablet);
+ if(pendingMap&&!engine.armed){pendingMap=false;history.checkpoint(book.dir);}
+}
 let padPin;do{padPin=String(crypto.randomInt(100,1000));}while(padPin===pin);
 const local=req=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 const server=http.createServer(async(req,res)=>{
@@ -75,7 +85,7 @@ const server=http.createServer(async(req,res)=>{
   const u=new URL(req.url,'http://local');
   if(req.method==='GET'&&!u.pathname.startsWith('/api/')){
    const files={'/drive':'drive.html','/drive.css':'drive.css','/drive.js':'drive.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/marker.html':'marker.html','/marker.css':'marker.css','/home-marker.png':'home-marker.png'},f=files[u.pathname];if(!f){res.writeHead(404);res.end();return;}
-   res.writeHead(200,{'Content-Type':f.endsWith('.png')?'image/png':f.endsWith('.js')?'text/javascript; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'"});res.end(fs.readFileSync(path.join(root,'public',f)));return;
+   res.writeHead(200,{'Content-Type':f.endsWith('.png')?'image/png':f.endsWith('.js')?'text/javascript; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'"});const asset=fs.readFileSync(path.join(root,'public',f));res.end(mapper&&f==='index.html'?asset.toString().replaceAll('MAP PILOT 1.4 · VALIDATION','MASTER MAP 1.6.2'):asset);return;
   }
   if(req.method==='POST'&&req.headers.origin&&req.headers.origin!=='http://'+req.headers.host){send(res,403,{error:'Cross-origin request blocked'});return;}
   if(tablet&&req.method==='POST'&&u.pathname==='/api/tablet'){
@@ -93,7 +103,9 @@ const server=http.createServer(async(req,res)=>{
     res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Frame-Seq':String(frameSeq),'X-Frame-Age':String(age),'X-Content-Type-Options':'nosniff'});
     res.end(frame);return;
    }
-   send(res,200,tablet.receive(v));return;
+   const result=tablet.receive(v);
+   if(['exit','pause','stop'].includes(v.action))history?.log('tablet','iPad · '+v.action);
+   trackControl();send(res,200,result);return;
   }
   const padLogin=!!tablet&&u.pathname==='/api/tablet-login';
   if(req.method==='POST'&&(u.pathname==='/api/login'||padLogin)){
@@ -104,11 +116,16 @@ const server=http.createServer(async(req,res)=>{
    send(res,200,{ok:true},{'Set-Cookie':'mg_session='+cookie+'; HttpOnly; SameSite=Strict; Path=/'});return;
   }
   if(!auth(req)){send(res,401,{error:'Enter access code'});return;}
+  if(req.method==='GET'&&u.pathname==='/api/history'&&history&&local(req)){
+   send(res,200,{events:history.recent,serial:history.serial,id:history.id});return;
+  }
   if(req.method==='GET'&&u.pathname==='/api/master-room'&&master){
    if(!master.data||master.data.room!==book.active){send(res,200,{});return;}
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(master.data.json);return;
   }
   if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);if(master&&master.data?.room===book.active)state.masterRev=master.serial;if(tablet&&local(req))state.tablet={present:tablet.present,active:tablet.active,waiting:tablet.pausedAt!==null,reason:tablet.reason};
+  if(history&&local(req))state.recordLog={serial:history.serial,id:history.id,
+    warning:trace?.lowSpace?'Low disk space · raw logging paused':history.failed?'History write failed':trace?.closed||trace?.failed?'Raw logging stopped':capture?.failed?'Visual recording failed':master?.data?.failed||engine.layer?.error?'Map storage error':''};
   if(state.scan&&capture)state.scan.slamError=capture.failed;if(state.scan&&trace)state.scan.log=trace.failed?'failed':trace.closed?'full':'recording';send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
   if(req.method==='GET'&&u.pathname==='/api/atlas'&&engine.atlas){send(res,200,{room:book.active,...engine.atlas.view()});return;}
   if(req.method==='GET'&&u.pathname==='/api/survey'&&book){send(res,200,{room:book.active,...engine.layer.view()});return;}
@@ -116,7 +133,9 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&u.pathname==='/api/spatial'){send(res,200,{room:book?.active,revision:engine.spatialModel.revision,points:engine.spatialModel.points()});return;}
   if(req.method==='GET'&&u.pathname==='/api/camera'){if(!frame||Date.now()-frameAt>2000){res.writeHead(404);res.end();return;}res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(frame);return;}
   if(req.method==='POST'&&u.pathname==='/api/action'){const {action,id,...v}=await read(req);if(action==='start-tablet'&&tablet&&local(req))tablet.start(id,v.checks);
-   else{dispatch(action,id,v);tablet?.check();}send(res,200,{ok:true});return;}
+   else{dispatch(action,id,v);tablet?.check();}
+   if(history&&!['manual','release','heartbeat','claim'].includes(action)&&/^[a-z-]{1,32}$/.test(action))history.log('action','Mac · '+action.replaceAll('-',' '));
+   trackControl();send(res,200,{ok:true});return;}
   send(res,404,{error:'Not found'});
  }catch(e){send(res,400,{error:String(e.message).slice(0,180)});}
 });
@@ -126,14 +145,15 @@ server.on('upgrade',(req,socket,head)=>{
  wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));
 });
 wss.on('connection',ws=>{
- if(bot){ws.terminate();return;}bot=ws;frame=null;trace?.event('connect');engine.newPhone();console.log('Android robot link connected.');
+ if(bot){ws.terminate();return;}bot=ws;frame=null;history?.link(true);trace?.event('connect');engine.newPhone();console.log('Android robot link connected.');
  let alive=true;ws.on('pong',()=>alive=true);const ping=setInterval(()=>{if(!alive){ws.terminate();return;}alive=false;ws.ping();},4000);
  ws.on('message',(data,binary)=>{
+  if(shutting)return;
   if(binary){if(data.length>300&&data.length<300000&&data[0]===255&&data[1]===216&&data.at(-2)===255&&data.at(-1)===217){frame=Buffer.from(data);frameAt=Date.now();frameSeq++;}return;}
-  try{const v=JSON.parse(data.toString());if(v.type==='telemetry'){engine.report(v);tablet?.check();if(capture)try{capture.observe(engine,v);}catch{capture.failed=true;}trace?.sample(v,book?{room:book.active,transform:engine.mapReady?engine.localTransform:null,located:!!(engine.tracking&&engine.mapReady&&engine.localTransform),mode:engine.mode}:null);}}
+  try{const v=JSON.parse(data.toString());if(v.type==='telemetry'){engine.report(v);tablet?.check();history?.sample(v,engine,tablet,book.active);if(capture)try{capture.observe(engine,v);}catch{capture.failed=true;}trace?.sample(v,book?{room:book.active,transform:engine.mapReady?engine.localTransform:null,located:!!(engine.tracking&&engine.mapReady&&engine.localTransform),mode:engine.mode}:null);}}
   catch(e){console.warn('Invalid phone message; closing link.');ws.terminate();}
  });
- ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearInterval(ping);if(bot===ws){bot=null;frame=null;engine.disconnect();trace?.event('disconnect');console.log('Robot link disconnected.');}});
+ ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearInterval(ping);if(bot===ws){bot=null;frame=null;engine.disconnect();if(!shutting)history?.link(false);trace?.event('disconnect');console.log('Robot link disconnected.');}});
 });
 if(master){
  let serial=0,count='';
@@ -143,14 +163,15 @@ if(master){
   master.refresh();
   if(!master.data||serial===master.serial)return;
   serial=master.serial;
-  if(master.data.failed){console.warn('Master rebuild failed. Original scans kept.');return;}
+  if(master.data.failed){history?.log('map-error','Map rebuild failed. Prior scans retained.');console.warn('Master rebuild failed. Original scans kept.');return;}
+  pendingMap=true;
   const label=master.data.label;
   if(label&&label!==count){console.log(label);count=label;}
  },1500).unref();
 }
-const timer=setInterval(()=>{try{engine.tick();tablet?.check();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
+const timer=setInterval(()=>{try{engine.tick();tablet?.check();trackControl();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute '+(mapper?'Master Map 1.6.0':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute '+(mapper?'Master Map 1.6.2':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);
@@ -158,5 +179,8 @@ server.listen(port,'0.0.0.0',()=>{
  for(const line of pairingLines(addresses,port,key,sim))if(!tablet||!line.startsWith('iPad:'))console.log(line);
  console.log('Keep this private. No port forwarding. Physical stop operator required.');
 });
-let shutting=false;function shutdown(){if(shutting)return;shutting=true;clearInterval(timer);engine.stop('Server stopped.',true);simulator?.close();trace?.event('shutdown');trace?.close();capture?.close();setTimeout(()=>{bot?.terminate();server.close();process.exit(0);},250).unref();}
+let shutting=false;function shutdown(){if(shutting)return;shutting=true;clearInterval(timer);engine.stop('Server stopped.',true);simulator?.close();trace?.event('shutdown');trace?.close();capture?.close();
+ if(history){trackControl();history.log('shutdown','Mac server stopped');}
+ setTimeout(async()=>{bot?.terminate();server.close();if(history){history.checkpoint(book.dir);await history.close();}process.exit(0);},250);
+ setTimeout(()=>process.exit(1),5000).unref();}
 server.on('error',e=>{console.error(e.message);shutdown();});process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);process.on('uncaughtException',e=>{console.error(e);shutdown();});

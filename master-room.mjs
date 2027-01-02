@@ -11,7 +11,9 @@ import {RoomBook,SurveyLayer} from './room-book.mjs';
 import {Atlas} from './atlas.mjs';
 import {validateKeyframes} from './visual-localization.mjs';
 import {alignScans,inverse,zero} from './scan-match.mjs';
-import {project} from './local-map-frame.mjs';
+import {project,LOCAL_FRAME} from './local-map-frame.mjs';
+import {clearAt} from './map-first.mjs';
+import {CELL} from './navigation.mjs';
 import {dist,wrap,validPose} from './navigation.mjs';
 const asPoint=([x,z])=>({x,z});
 function load(book,id){
@@ -28,7 +30,17 @@ function load(book,id){
   voxels=data.points;
  }
  const features=[...atlas.cells.values()].filter(q=>q[4]>=2||q[5]>=2).map(q=>({x:q[0]*.1+.05,z:q[1]*.1+.05}));
- return {id,layer,atlas,voxels,frames,features,echoes:[...layer.echoes.values()].map(asPoint),anchor:layer.point(0,0)};
+ // Preserve per-pass planning evidence separately from the corrected display.
+ // Never project historical cells through an unverified frame or mark them fresh.
+ const grid=book.store(id).loadPersistent(LOCAL_FRAME,'archive',0)?.grid;
+ const planning=grid?.display()||[];
+ let floor=0,centres=0;
+ for(const [i,j,value] of planning)if(!value){
+  floor++;
+  if(clearAt(grid,{x:(i+.5)*CELL,z:(j+.5)*CELL},null,null))centres++;
+ }
+ const coverage={floor,centres,obstacles:planning.length-floor,gridAvailable:!!grid};
+ return {id,layer,atlas,voxels,frames,features,planning,coverage,echoes:[...layer.echoes.values()].map(asPoint),anchor:layer.point(0,0)};
 }
 const evenly=(a,n)=>a.length<=n?a:Array.from({length:n},(_,i)=>a[Math.floor(i*a.length/n)]);
 function bundle(src,t){
@@ -183,7 +195,13 @@ export function buildMaster(root,active,cache=new Map()){
   legacyFrames:originals.reduce((n,s)=>n+s.frames.length,0),cycles:groups.reduce((n,g)=>n+(g.cycles||0),0),
   activeLoops:scans[0].stats.loops,activeFrames:scans[0].stats.frames,
   maxShift:Math.max(...scans.map(s=>s.stats.shift))};
- const info={slam,comparisons,groups:sections.length,aligned:scans.length-sections.length,
+ const evidence={passesWithFloor:0,passesWithClearCentre:0,floorCells:0,obstacleCells:0};
+ for(const u of originals){
+  evidence.passesWithFloor+=Number(u.coverage.floor>0);
+  evidence.passesWithClearCentre+=Number(u.coverage.centres>0);
+  evidence.floorCells+=u.coverage.floor;evidence.obstacleCells+=u.coverage.obstacles;
+ }
+ const info={evidence,slam,comparisons,groups:sections.length,aligned:scans.length-sections.length,
   largest:sections[0].passes,totalMetres:sections.reduce((t,s)=>t+s.metres,0),
   totalPositions:sections.reduce((t,s)=>t+s.positions,0),conflicts:conflicts.size};
  const repeated=sections.find(g=>g.origin===current.origin).repeated.map(([x,z,n])=>{
@@ -197,7 +215,7 @@ export function buildMaster(root,active,cache=new Map()){
  // Preserve original geometry so this private file is a complete survey
  // even if an alignment is later withdrawn. No images, PINs or pairing tokens.
  const sources=originals.map(u=>({id:u.id,metres:u.layer.metres,tracks:u.layer.tracks,
-  echoes:[...u.layer.echoes.values()],cells:[...u.atlas.cells.values()],bridge:u.atlas.bridge,voxels:u.voxels}));
+  echoes:[...u.layer.echoes.values()],cells:[...u.atlas.cells.values()],bridge:u.atlas.bridge,voxels:u.voxels,planning:u.planning,coverage:u.coverage}));
  // Materialize each connected section in a stable coordinate frame.
  for(const g of sections)if(g.passes>1){
   const t=new Map(Object.entries(g.transforms));g.geometry=bundle([...t.keys()].map(id=>byId.get(id)),t);
@@ -241,7 +259,7 @@ if(!isMainThread&&workerData?.masterRoom){
  const cache=new Map();let prior='';
  parentPort.on('message',({root,room,files})=>{
   try{
-   const key=room+'|'+files.map(file=>['.survey','.atlas','.visual-local-v1','.spatial-local-v1','.survey.slam.jsonl'].map(ext=>fs.statSync(file+ext,{throwIfNoEntry:false})?.mtimeMs||0).join(',')).join('|');
+   const key=room+'|'+files.map(file=>['.survey','.atlas','.local-v1','.visual-local-v1','.spatial-local-v1','.survey.slam.jsonl'].map(ext=>fs.statSync(file+ext,{throwIfNoEntry:false})?.mtimeMs||0).join(',')).join('|');
    if(key===prior){parentPort.postMessage({same:true});return;}
    const result=buildMaster(root,room,cache);
    if(result){

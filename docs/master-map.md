@@ -1,6 +1,6 @@
-# Master Gadgets RoboRoute · Master Map 1.6.0
+# Master Gadgets RoboRoute · Master Map 1.6.2
 
-The Mac package is standalone. Close the previous phone app. Install the separate RoboRoute 1.6 APK on the OnePlus for improved visual capture. Enter the same measured lens height and the private address printed on the Mac. Allow USB and camera access. The older Mapper 1.5 phone app can still connect with less landmark coverage.
+Keep RoboRoute 1.6.1 on the Nord CE5. A fresh install needs camera and USB permission, measured lens height and the pairing address shown in Terminal.
 Park, release the arrows, click Finish drive and close the old server with
 Control+C in Terminal. Unzip and open Start-Live-Robot.command. Requires Node 20+.
 Open http://localhost:8081 and enter the new code. If the Mac Wi-Fi address changed,
@@ -79,7 +79,15 @@ place. Verify visually. Repeated patterns, featureless walls, moving furniture,
 reflections or insufficient overlap may prevent matching. Keep the entire private
 data directory backed up and out of GitHub. Unplaced passes stay in the original
 files and the master index. Download map saves a PNG of the visible aligned survey while parked.
-The raw log is bounded at 256 MB per launch.
+## Drive history
+
+Master Map starts recording when the Mac server launches. The phone must be connected for live samples. The Mac shows the latest 60 events, search and export. Open Drive History.command opens the private archive. Keep the entire RoboRoute data folder backed up. The event files and map snapshots can reveal the layout of your home. Never upload them to a public repository.
+
+- drive-history/events-*.jsonl records time, survey, position when verified, local stops, bumper reports, sonar warnings, tracking, power, drive and controller changes. A red contact marker is only placed on a matching survey with a fresh position. A contact reported after reconnect can have an unknown location. Unreported hits during a lost connection cannot be reconstructed.
+- drive-history/map-*.json.gz preserves compressed revisions of the master survey when the server reads changes. Original surveys and their visual records remain in room-scans.
+- private-sensor-trace-*.jsonl captures incoming measurements and motor commands in 64 MB parts. The recorder retains older parts. Archive periodically. Raw capture and new map snapshots pause below 1 GiB free. Make space and restart while parked. Check Drive history for recording warnings.
+- The history summary distinguishes travel from floor evidence. If floor evidence is insufficient, keep the robot parked. Check tracking and depth before attempting a destination.
+
 Each survey saves up to 12,000 path points, 5,000 sonar endpoints and 20,000
 geometry cells. Brief camera-only estimates are not used for travel.
 This supervised test build has not been validated for autonomous arrival in your home.

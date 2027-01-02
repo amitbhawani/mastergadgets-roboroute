@@ -99,6 +99,11 @@ function renderMaster(q,located,ready){
    $('masterLine').textContent+=' · '+a.frames+' new keyframes · '+a.loops+' loop constraints · '+a.cycles+' closed scan cycles';
    if(a.activeLoops)$('mapNote').textContent='Mint · corrected path    /    Blue · original    /    Violet · previous passes';
   }
+  if(m?.info?.evidence){
+   const ev=m.info.evidence;
+   $('historyCoverage').textContent='Saved floor · '+ev.passesWithFloor+' of '+m.passes+' passes have floor cells. '+ev.passesWithClearCentre+' have space for a full robot footprint. Live clearance is checked separately.';
+   if(!planStage&&!ev.passesWithClearCentre)$('masterLine').textContent+=' · No full floor footprint yet';
+  }else $('historyCoverage').textContent='';
   if(q.slamError)$('masterLine').textContent='Visual log failed. Park and check Mac storage.';
   if(q.log&&q.log!=='recording')$('masterLine').textContent+=' · Raw sensor log '+q.log;
   if(!q.atlas.error&&!q.atlas.full)$('atlasMeter').textContent=q.ranges+' sonar points · '+q.atlas.frames+' camera scans this pass';
@@ -335,6 +340,35 @@ function pickOnSurvey(e){
  error(Error('Choose a point closer to the blue line.'));
 }
 
+let eventRows=[],logKey='',logBusy=false,logTime=0;
+function showEvents(){
+ const q=$('filterLog').value.trim().toLowerCase(),out=$('logRows');
+ out.replaceChildren();
+ for(const v of eventRows){
+  const when=new Date(v.at).toLocaleString(),item=document.createElement('div');
+  const detail=[v.sonarCm!=null?v.sonarCm+' cm':'',v.volts!=null?v.volts.toFixed(2)+' V':'',v.position?'x '+v.position.x.toFixed(2)+' m, z '+v.position.z.toFixed(2)+' m':v.kind==='contact'?'Position unknown':''].filter(Boolean).join(' · ');
+  const title=v.text+(v.reason?' · '+v.reason:'');
+  if(![title,v.kind,v.code,v.source,when,detail].join(' ').toLowerCase().includes(q))continue;
+  item.dataset.event=v.kind;
+  for(const value of [when,title,detail]){const label=document.createElement('span');label.textContent=value;item.append(label);}
+  out.append(item);
+ }
+ if(!out.childElementCount)out.textContent='No matching events';
+}
+$('filterLog').oninput=showEvents;
+$('driveLog').ontoggle=()=>{if($('driveLog').open)showEvents();};
+$('exportLog').onclick=()=>{
+ const a=document.createElement('a'),link=URL.createObjectURL(new Blob([JSON.stringify(eventRows,null,2)],{type:'application/json'}));
+ a.href=link;a.download='private-drive-events-'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(link),5000);
+};
+async function refreshHistory(rec){
+ if(logBusy||logKey===rec.id+'-'+rec.serial||Date.now()-logTime<750)return;
+ logBusy=true;logTime=Date.now();
+ try{
+  const data=await req('/api/history');eventRows=data.events;logKey=data.id+'-'+data.serial;
+  if($('driveLog').open)showEvents();
+ }catch{logKey='';}finally{logBusy=false;}
+}
 function render(){
  $('login').hidden=true;$('main').hidden=false;$('mode').textContent=s.live?'LIVE':'SIMULATION';$('link').textContent=s.connected?'● Robot connected':'○ Phone offline';$('armed').textContent=s.locked?'Stop latched':s.bench?'Bench test · '+s.benchRemaining+'s':s.mode==='floor-check'?'Braking test':['exploring','surveying'].includes(s.mode)?'Mapping · supervised':s.mode==='point-navigation'?'Navigating · supervised':s.armed?(s.rcManual?'Direct RC ready · 80% max':'Protected delivery mode'):'Disarmed';$('status').textContent=s.status;
  $('sonar').textContent=s.sonar==null?'—':Math.round(s.sonar)+' cm';$('battery').textContent=s.voltage==null?'—':s.voltage.toFixed(2)+' V';$('batteryDetail').textContent=s.batteryCutoff==null?'Waiting for voltage':(s.batteryReady?'Ready':s.voltage==null?'Stale':'Low')+' · cutoff '+s.batteryCutoff.toFixed(2)+' V'+(s.batteryAge==null?'':' · '+s.batteryAge+' ms');$('rpm').textContent=s.phone?.rpm?.map(Math.round).join(' / ')||'—';$('tracking').textContent=s.tracking?'Tracking':s.fusion?.status==='estimated-only'?'Estimated only':'Unavailable';$('tracking').title=trackingHelp();$('depth').textContent=s.depthFresh?'Live':({'floor-recovering':'Floor recheck in progress','floor-not-recognized':'Floor not recognized','waiting-fresh-depth':'Waiting for new depth','sparse-depth':'Too few valid points','confidence-mismatch':'Depth confidence mismatch','tracking-lost':'Tracking lost','unsupported':'Unsupported','depth-error':'Depth error'}[s.phone?.depthState]||'Unavailable');$('phoneBattery').textContent=s.phone?.phoneBattery==null?'—':Math.round(s.phone.phoneBattery)+'%';$('mapState').textContent=s.tracking?(s.live?'AR session active':'Simulated map'):'Tracking unavailable';
@@ -469,6 +503,13 @@ function render(){
  if(active||!canMap)pointPicking=false;
  $('map').classList.toggle('planning',mapEditing||pointPicking);
  if(s.scan)renderSurvey(available,frontWarning,ready,profile);
+ $('driveLog').hidden=!s.recordLog;
+ if(s.recordLog){
+  $('recordState').textContent=s.recordLog.warning||'● Recording on Mac';
+  $('recordState').className=s.recordLog.warning?'warning':'';
+  void refreshHistory(s.recordLog);
+  if(s.connected&&s.phone?.usb&&s.voltage===0)$('nextStep').textContent='Robot reports 0 V. Check battery power and cables before resetting the stop.';
+ }
  draw();
 }
 function renderLibrary(){
@@ -528,6 +569,10 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
   for(const a of scanData.tracks){
    line(a,'#51b3ff',4);ctx.fillStyle='#97d6ff';
    for(const p of [a[0],a.at(-1)]){ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),5,0,Math.PI*2);ctx.fill();}
+  }
+  for(const row of eventRows){
+   if(row.kind!=='contact'||!row.position||row.room!==s.scan?.room)continue;
+   ctx.save();ctx.strokeStyle='#ff5969';ctx.lineWidth=3;ctx.beginPath();ctx.arc(tx(row.position.x),tz(row.position.z),9,0,2*Math.PI);ctx.stroke();ctx.restore();
   }
   const first=scanData.tracks[0]?.[0];
   if(first){ctx.fillStyle='#c2e4ff';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillText('First',tx(first.x),tz(first.z)+20);}

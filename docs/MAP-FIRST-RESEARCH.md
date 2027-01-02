@@ -43,3 +43,9 @@ The branch runs Node regressions and Android compilation through its own CI work
 
 ## Interactive preview
 Run `node scripts/build-offline-preview.mjs` to produce one offline HTML file. It embeds the actual research navigation engine, simulator, UI and API dispatch, with only the browser transport and demo setup substituted. No hardware/network access; no installer. Ideal synthetic measurements demonstrate mapping, destination arrival and detouring; the forward-camera mode exposes unverified footprint limitations. Browser acceptance tests are separate from real hardware validation.
+
+## Master Map 1.6.2 · indoor position search
+
+Reference reviewed [OOMWOO ROS 2 tools, bnb_relocalizer.py](https://github.com/makerspet/oomwoo-ros2-tools/blob/jazzy/src/oomwoo_localization/oomwoo_localization/bnb_relocalizer.py), file blob 0e917f95336cabcd05bec5beb5d3eae85e0d92c8. This is an independent JavaScript implementation of a max-pyramid branch-and-bound translation search. No firmware, ROS runtime or lidar driver is bundled.
+
+The real relocalization worker searches plausible centres per heading. Sliding maxima on the saved likelihood and floor fields bound the best possible score in a tile. Conflict penalties are omitted only in that upper bound. Surviving poses get the full geometry and conflict test, followed by the ambiguity and repeated-observation checks. The exhaustive reference in test/relocalize.test.mjs checks equivalence. This does not supply depth when the phone has none and does not clear a stop.

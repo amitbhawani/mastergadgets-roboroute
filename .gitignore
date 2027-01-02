@@ -38,3 +38,8 @@ room-scans/
 *.slam.jsonl*
 master-room.json*
 room-scans-before-slam-*/
+
+# Local drive history and compressed map snapshots
+drive-history/
+private-drive-events-*.json
+map-*.json.gz

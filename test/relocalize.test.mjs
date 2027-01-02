@@ -59,3 +59,15 @@ test('read-only worker result never enables tracking or overwrites routes',async
   e.armed=true;f.observe({},t+100);assert.equal(f.state(t+100).pose,undefined);
  }finally{f.reset();}
 });
+
+test('branch-and-bound preserves exhaustive winner and distinct runner on shifted, duplicate and incomplete rooms',()=>{
+ for(const offset of [-51,-6,0,17,64]){
+  const {entries,scan}=sampleRoom(offset);
+  if(offset===17)entries.push(...sampleRoom(-48).entries);
+  if(offset===-6)scan.splice(0,30);
+  const stats={};
+  const a=findLocation(entries,.32,scan,{stats}),b=findLocation(entries,.32,scan,{exhaustive:true});
+  assert.deepEqual(a,b);
+  assert.ok(stats.evaluated<stats.total*.75);
+ }
+});

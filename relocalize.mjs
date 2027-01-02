@@ -1,6 +1,7 @@
 // Independent, read-only correlative depth-to-occupancy-map matcher.
 // Search every known clear camera-centre cell and full-circle headings.
 // This is a candidate finder, NOT a motion authorization or loop-closure engine.
+import {translationSearch} from './correlative-search.mjs';
 import {CELL,dist,wrap,finite,Grid} from './navigation.mjs';
 const STEP=Math.PI/36, MARGIN=.10, MIN_SCORE=.76;
 const key=(i,j)=>i+','+j;
@@ -21,7 +22,7 @@ export function normalizeProbe(points){
  const cap=(a,n)=>a.length<=n?a:a.sort((a,b)=>a[0]-b[0]||a[1]-b[1]).filter((_,i)=>Math.floor(i*n/a.length)!==Math.floor((i-1)*n/a.length)).slice(0,n);
  return {obstacle:cap(obstacle,40),floor:cap(floor,28)};
 }
-export function findLocation(entries,radius,points){
+export function findLocation(entries,radius,points,{exhaustive=false,stats=null}={}){
  const sample=normalizeProbe(points);
  if(!sample)return {status:'insufficient-features'};
  if(!Array.isArray(entries)||entries.length>24000||entries.length<60)return {status:'insufficient-map'};
@@ -32,7 +33,7 @@ export function findLocation(entries,radius,points){
   grid.cells.set(key(i,j),{kind:v?'obstacle':'floor'});if(v)obstacles.push([i,j]);
  }
  if(obstacles.length<10)return {status:'insufficient-map'};
- const pad=30,w=maxI-minI+1+2*pad,h=maxJ-minJ+1+2*pad;
+ const pad=36,w=maxI-minI+1+2*pad,h=maxJ-minJ+1+2*pad;
  if(w*h>500000)return {status:'map-too-large'};
  const at=(i,j)=>(i-minI+pad)*h+j-minJ+pad;
  const occupied=new Uint8Array(w*h),floor=new Uint8Array(w*h),scores=new Float32Array(w*h);
@@ -41,19 +42,25 @@ export function findLocation(entries,radius,points){
  const centres=entries.filter(([i,j,v])=>v===0&&grid.clear(i,j)).map(([i,j])=>({x:(i+.5)*CELL,z:(j+.5)*CELL,i,j}));
  if(!centres.length)return {status:'insufficient-map'};
  const results=[];
+ const min=MIN_SCORE-MARGIN-.03;
+ const search=exhaustive?null:translationSearch(scores,floor,h,centres,at,min);
+ let evaluated=0;
+ if(stats)stats.total=centres.length*72;
  // All translations and angular hypotheses, not just best peak per angle.
  // Keep every distinct contender so identical rooms cannot falsely pass.
  for(let a=0;a<72;a++){
   const yaw=a*STEP-Math.PI,c=Math.cos(yaw),s=Math.sin(yaw);
   const rotate=p=>[Math.floor(.5+(c*p[0]-s*p[1])/CELL),Math.floor(.5+(s*p[0]+c*p[1])/CELL)];
   const obs=sample.obstacle.map(rotate),free=sample.floor.map(rotate);
-  for(const centre of centres){let hit=0,clear=0,conflict=0;
+  const evaluate=centre=>{evaluated++;let hit=0,clear=0,conflict=0;
    for(const [i,j] of obs){const ix=at(centre.i+i,centre.j+j);hit+=scores[ix];if(floor[ix]&&scores[ix]<.35)conflict++;}
    for(const [i,j] of free){const ix=at(centre.i+i,centre.j+j);clear+=floor[ix];if(occupied[ix])conflict++;}
    const score=.74*hit/obs.length+.26*clear/free.length-.35*conflict/(obs.length+free.length);
-   if(score>=MIN_SCORE-MARGIN-.03)results.push({x:centre.x,z:centre.z,yaw,score});
-  }
+   if(score>=min)results.push({x:centre.x,z:centre.z,yaw,score});
+  };
+  if(search)search(obs,free,evaluate);else centres.forEach(evaluate);
  }
+ if(stats)stats.evaluated=evaluated;
  results.sort((a,b)=>b.score-a.score);const best=results[0];
  if(!best||best.score<MIN_SCORE)return {status:'no-confident-match',score:best?.score||0};
  const runner=results.find(q=>dist(q,best)>.45||Math.abs(wrap(q.yaw-best.yaw))>.26);
