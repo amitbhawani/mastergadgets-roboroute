@@ -2,7 +2,7 @@
 // Raw points and map pose can describe a home: retain only in owner-only file.
 import fs from 'node:fs';
 import {performance} from 'node:perf_hooks';
-const SAFE_KEYS=['seq','session','enabled','usb','board','parts','bumper','sonar','sonarAge','sonarSample','voltage','voltageAge','low','rpm','rpmAge','rpmCaptureMs','tracking','pose','poseAge','poseCaptureMs','depthSupported','depthState','depthAge','depthId','points','phoneBattery','persistentRequested','mapFrame','landmarkState','floorSource','trackingState','mapNavigationSupported','anchoredPoseSupported','localizationProbe','localizationProbeLive'];
+const SAFE_KEYS=['seq','session','enabled','usb','board','parts','bumper','sonar','sonarAge','sonarSample','voltage','voltageAge','low','rpm','rpmAge','rpmCaptureMs','tracking','pose','poseAge','poseCaptureMs','depthSupported','depthState','depthAge','depthId','points','phoneBattery','persistentRequested','mapFrame','landmarkState','floorSource','trackingState','mapNavigationSupported','anchoredPoseSupported','localizationProbe','localizationProbeLive','imu'];
 export class SensorTrace {
  constructor(file,{maxBytes=20_000_000,clock=()=>performance.now()}={}){
   Object.assign(this,{file,maxBytes,clock,bytes:0,start:clock(),closed:false,failed:false});

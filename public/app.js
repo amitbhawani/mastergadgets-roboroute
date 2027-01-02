@@ -1,5 +1,6 @@
 'use strict';
 const $=x=>document.getElementById(x),id=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+let view3d=false,spatialRevision=-1,spatialPoints=[],spatialBusy=false,spatialAngle=.65;
 let librarySignature='',mapEditing=false,mapTransform=null,mapBusy=false,pointPicking=false;
 let s=null,map=[],mapV=-1,seq=Date.now()*1000,timer=null,desired=null,pending=false,busy=false,claimBusy=false,gen=0,toast=null,polling=false,camSeq=null,previewOn=true,obstacle=false,rcConfirmed=false,verifiedClearance=100;
 const held=new Map();
@@ -25,13 +26,16 @@ function trackingHelp(){
 }
 function render(){
  $('login').hidden=true;$('main').hidden=false;$('mode').textContent=s.live?'LIVE':'SIMULATION';$('link').textContent=s.connected?'● Robot connected':'○ Phone offline';$('armed').textContent=s.locked?'Stop latched':s.bench?'Bench test · '+s.benchRemaining+'s':s.mode==='floor-check'?'Braking test':['exploring','surveying'].includes(s.mode)?'Mapping · supervised':s.mode==='point-navigation'?'Navigating · supervised':s.armed?(s.rcManual?'Direct RC ready · 80% max':'Protected delivery mode'):'Disarmed';$('status').textContent=s.status;
- $('sonar').textContent=s.sonar==null?'—':Math.round(s.sonar)+' cm';$('battery').textContent=s.voltage==null?'—':s.voltage.toFixed(2)+' V';$('batteryDetail').textContent=s.batteryCutoff==null?'Waiting for voltage':(s.batteryReady?'Ready':s.voltage==null?'Stale':'Low')+' · cutoff '+s.batteryCutoff.toFixed(2)+' V'+(s.batteryAge==null?'':' · '+s.batteryAge+' ms');$('rpm').textContent=s.phone?.rpm?.map(Math.round).join(' / ')||'—';$('tracking').textContent=s.tracking?'Tracking':'Unavailable';$('tracking').title=trackingHelp();$('depth').textContent=s.depthFresh?'Live':({'floor-recovering':'Floor recheck in progress','floor-not-recognized':'Floor not recognized','waiting-fresh-depth':'Waiting for new depth','sparse-depth':'Too few valid points','confidence-mismatch':'Depth confidence mismatch','tracking-lost':'Tracking lost','unsupported':'Unsupported','depth-error':'Depth error'}[s.phone?.depthState]||'Unavailable');$('phoneBattery').textContent=s.phone?.phoneBattery==null?'—':Math.round(s.phone.phoneBattery)+'%';$('mapState').textContent=s.tracking?(s.live?'AR session active':'Simulated map'):'Tracking unavailable';
+ $('sonar').textContent=s.sonar==null?'—':Math.round(s.sonar)+' cm';$('battery').textContent=s.voltage==null?'—':s.voltage.toFixed(2)+' V';$('batteryDetail').textContent=s.batteryCutoff==null?'Waiting for voltage':(s.batteryReady?'Ready':s.voltage==null?'Stale':'Low')+' · cutoff '+s.batteryCutoff.toFixed(2)+' V'+(s.batteryAge==null?'':' · '+s.batteryAge+' ms');$('rpm').textContent=s.phone?.rpm?.map(Math.round).join(' / ')||'—';$('tracking').textContent=s.tracking?'Tracking':s.fusion?.status==='estimated-only'?'Estimated only':'Unavailable';$('tracking').title=trackingHelp();$('depth').textContent=s.depthFresh?'Live':({'floor-recovering':'Floor recheck in progress','floor-not-recognized':'Floor not recognized','waiting-fresh-depth':'Waiting for new depth','sparse-depth':'Too few valid points','confidence-mismatch':'Depth confidence mismatch','tracking-lost':'Tracking lost','unsupported':'Unsupported','depth-error':'Depth error'}[s.phone?.depthState]||'Unavailable');$('phoneBattery').textContent=s.phone?.phoneBattery==null?'—':Math.round(s.phone.phoneBattery)+'%';$('mapState').textContent=s.tracking?(s.live?'AR session active':'Simulated map'):'Tracking unavailable';
  const names={v:'voltage',s:'sonar',i:'turn indicators',b:'bumpers',wf:'front RPM',wb:'rear RPM',wm:'middle RPM',lf:'headlights',lb:'rear LEDs',ls:'status LEDs'};
  $('hardware').textContent=s.phone?.board?(s.phone.board+' · USB '+(s.phone.usb?'connected':'offline')+' · '+(s.phone.parts.map(p=>names[p]||p).join(', ')||'Awaiting features')):'Waiting for RTR-520 firmware feature report';
  const last=s.lastMotionStop;
  $('motionMetrics').textContent=s.tracking?'Camera '+Number(s.poseSpeed||0).toFixed(2)+' m/s · turn '+Math.round((s.angularSpeed||0)*180/Math.PI)+'°/s':'Tracking unavailable';
  if(s.phone?.floorSource&&s.phone.floorSource!=='waiting')$('motionMetrics').textContent+=' · Floor: '+(s.phone.floorSource==='measured-raw-depth'?'Measured raw depth':'Tracked plane');
  if(s.phone?.phoneModel)$('hardware').textContent=s.phone.phoneModel+' · '+$('hardware').textContent;
+ if(s.visualLocalization?.keyframes)$('motionMetrics').textContent+=' · '+s.visualLocalization.keyframes+' remembered camera views';
+ if(s.fusion?.imuFresh)$('motionMetrics').textContent+=' · IMU live'+(s.fusion.gyroCalibrated?' · heading calibrated':'');
+ if(!s.tracking&&s.phone?.trackingState)$('motionMetrics').textContent+=' · '+s.phone.trackingState.replace(/[-_]/g,' ');
  if(s.odometry?.samples)$('motionMetrics').textContent+=' · '+(s.odometry.estimatedSpeed===null?'Encoder calibration learning ('+s.odometry.samples+' segments)':'Encoder estimate '+s.odometry.estimatedSpeed.toFixed(2)+' m/s');
  $('lastMotionStop').hidden=!last;
  $('lastMotionStop').textContent=last?'Last motion stop: '+last.reason+' · '+last.speed.toFixed(2)+' m/s · '+Math.round(last.angular*180/Math.PI)+'°/s · '+Math.round(last.seconds*1000)+' ms · request '+Math.round(Math.max(Math.abs(last.demand.l),Math.abs(last.demand.r))*100)+'% · RPM '+(last.rpm?.map(Math.round).join('/')||'—'):'No motion stop captured in this session.';
@@ -89,7 +93,14 @@ function render(){
  status.textContent=({'no-saved-map':'No saved home map yet. Scan the original Home marker to begin.','waiting-for-depth':'Finding robot: waiting for fresh camera depth. Keep it still.','insufficient-features':'Finding robot: not enough distinct depth features. Face a textured, distinctive part of the room.','insufficient-map':'Saved map needs more measured features.','no-confident-match':'Robot location uncertain. Show the original Home marker.','ambiguous':'More than one possible location. Show the original Home marker.','candidate-confirmed':'Possible location found (purple marker). Research preview only; original Home marker still required for driving.','checking':'Checking location against another camera scan.','match-timeout':'Map matching timed out. Original Home marker still available.'})[find.status]||'Finding robot from saved map — no motion during localization.';
  if(s.markerless&&find.status==='no-saved-map')status.textContent='New map: no printed marker needed.';
  if(s.markerless&&['insufficient-features','insufficient-map','no-confident-match','ambiguous','waiting-for-depth','map-read-error','match-timeout','checking','candidate-confirmed'].includes(find.status))status.textContent=({'insufficient-features':'Not enough distinct features. Face textured furniture or walls.','insufficient-map':'Saved map is too sparse for a reliable match.','no-confident-match':'Location not yet recognized.','ambiguous':'Similar locations found — no motion authorized.','waiting-for-depth':'Waiting for fresh camera depth.','map-read-error':'Saved map could not be read — no overwrite.','match-timeout':'Match timed out; keep still.','checking':'Checking independent fresh depth observations.','candidate-confirmed':'Location match ready: verify purple robot position before confirming.'})[find.status];
+ if(s.markerless&&!s.persistentFrame&&s.visualLocalization?.keyframes){const vis=s.visualLocalization;status.textContent=vis.status==='checking'?'Recognizing familiar camera landmarks…':vis.status==='ambiguous'?'Similar-looking places — waiting for a unique visual match.':vis.status==='no-confident-match'?'Looking for a remembered view ('+vis.keyframes+' saved).':status.textContent;}
  const nav=s.homeNavigation||{},active=nav.active,profile=nav.profile||find.savedProfile;
+ $('view3d').hidden=!(s.spatial?.count>0);
+ if(pointPicking||mapEditing||active)view3d=false;
+ $('view3d').textContent=view3d?'2D map':'3D view · '+(s.spatial?.count||0).toLocaleString()+' measured points';
+ $('map').hidden=view3d;$('spatialView').hidden=!view3d;
+ if(view3d)void refreshSpatial();
+
  const canMap=mapReady&&available&&idle&&s.tracking&&!s.bench&&!held.size&&!s.cmd.l&&!s.cmd.r&&(!s.armed||s.rcManual&&o)&&!mapEditing&&!s.mapDraft;
  $('surveyRadius').disabled=!(canMap&&profile&&!active);if(profile&&document.activeElement!==$('surveyRadius'))$('surveyRadius').value=String(profile.radius);
  $('survey').textContent=active?'Stop & save map':nav.stats?.observedCells?'Continue scan':'Scan home';
@@ -141,6 +152,7 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
  if(profile)for(const [name,p] of Object.entries(profile.targets)){if(!p)continue;ctx.fillStyle=name==='home'?'#50d7ad':'#67b8ff';ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),6,0,Math.PI*2);ctx.fill();ctx.font='bold 14px system-ui';ctx.textAlign='left';ctx.fillText(name==='home'?'Home':'Kitchen',tx(p.x)+8,tz(p.z)-8);}
  if(nav.preview?.target){const p=nav.preview.target;ctx.strokeStyle='#fefefe';ctx.lineWidth=2;ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),8,0,Math.PI*2);ctx.stroke();}
  
+ if(s.fusion?.estimatedPose&&!s.pose){const p=s.fusion.estimatedPose;ctx.save();ctx.strokeStyle='#e6b86b';ctx.setLineDash([3,5]);ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),Math.max(9,(s.fusion.uncertainty||.15)*k),0,2*Math.PI);ctx.stroke();ctx.restore();}
  if(s.locationFinder?.pose&&s.locationFinder.status==='candidate-confirmed'&&!s.pose){const p=s.locationFinder.pose;ctx.save();ctx.strokeStyle='#cd96ff';ctx.setLineDash([5,5]);ctx.lineWidth=3;ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),Math.max(12,s.radius*k),0,2*Math.PI);ctx.stroke();ctx.restore();ctx.fillStyle='#cd96ff';ctx.font='bold 14px system-ui';ctx.fillText('Possible location · unverified',tx(p.x)+12,tz(p.z)-12);}
  if(s.pose||s.lastKnownPose){const p=s.pose||s.lastKnownPose;ctx.save();if(!s.pose)ctx.globalAlpha=.4;ctx.translate(tx(p.x),tz(p.z));ctx.rotate(p.yaw);ctx.fillStyle='#f6b15e';ctx.beginPath();ctx.arc(0,0,Math.max(6,s.radius*k),0,2*Math.PI);ctx.strokeStyle='#f6b15e';ctx.lineWidth=2;ctx.stroke();ctx.beginPath();ctx.moveTo(12,0);ctx.lineTo(-7,-8);ctx.lineTo(-7,8);ctx.closePath();ctx.fill();ctx.restore();if(!s.pose){ctx.fillStyle='#c4d3dd';ctx.font='bold 13px system-ui';ctx.fillText('Last known · not live',tx(p.x)+12,tz(p.z)-12);}}
  if(s.pausedRecord?.points?.length){const p=s.pausedRecord.points.at(-1);ctx.strokeStyle='#ffc777';ctx.lineWidth=3;ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),9,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#ffc777';ctx.font='bold 12px system-ui';ctx.fillText('Resume here',tx(p.x)+12,tz(p.z)+20);}
@@ -272,3 +284,25 @@ function suspend(){if($('confirmDialog').open)$('confirmDialog').close('cancel')
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();else {void (async()=>{await poll();if(s&&!s.owner&&!document.hidden)await action('claim');})();}});
 window.addEventListener('pagehide',suspend);window.addEventListener('blur',()=>cancel());
 (async()=>{await poll();if(s&&!s.owner&&!document.hidden)await action('claim');setInterval(poll,350);setInterval(async()=>{if(!claimBusy&&own()&&!document.hidden){claimBusy=true;await action('heartbeat',{},true);claimBusy=false;}},250);})();
+
+async function refreshSpatial(){
+ if(!view3d||spatialBusy)return;
+ if(spatialRevision!==s.spatial?.revision){spatialBusy=true;try{const res=await req('/api/spatial');spatialRevision=res.revision;spatialPoints=res.points;}catch(e){error(e);}finally{spatialBusy=false;}}
+ drawSpatial();
+}
+function drawSpatial(){
+ const c=$('spatialView'),g=c.getContext('2d'),w=c.width,h=c.height;g.fillStyle='#101e28';g.fillRect(0,0,w,h);if(!spatialPoints.length)return;
+ const p=spatialPoints,angle=spatialAngle,cs=Math.cos(angle),sn=Math.sin(angle);
+ const transform=([x,y,z])=>[cs*x-sn*z,.48*(sn*x+cs*z)-y,.88*(sn*x+cs*z)+.36*y];
+ const q=p.map(v=>({p:transform(v),h:v[1]})).sort((a,b)=>b.p[2]-a.p[2]);
+ let a=Infinity,b=Infinity,d=-Infinity,e=-Infinity;for(const {p:[x,y]} of q){a=Math.min(a,x);b=Math.min(b,y);d=Math.max(d,x);e=Math.max(e,y);}
+ const k=Math.min((w-48)/Math.max(.4,d-a),(h-65)/Math.max(.4,e-b)),X=x=>w/2+(x-(a+d)/2)*k,Y=y=>h/2+(y-(b+e)/2)*k;
+ for(const {p:[x,y],h:height} of q){g.fillStyle=height<.06?'#658695':height<.45?'#f5b87c':height<1.2?'#83c6ba':'#7fa3d7';g.globalAlpha=.78;g.fillRect(X(x)-1.5,Y(y)-1.5,3,3);}
+ g.globalAlpha=1;g.font='13px system-ui';g.fillStyle='#c5d5df';g.fillText('Measured surfaces only · drag to rotate',14,21);
+}
+$('view3d').onclick=()=>{view3d=!view3d;render();};
+let spaceDrag=null;
+$('spatialView').addEventListener('pointerdown',e=>{spaceDrag=e.clientX;$('spatialView').setPointerCapture(e.pointerId);});
+$('spatialView').addEventListener('pointermove',e=>{if(spaceDrag===null)return;spatialAngle+=(e.clientX-spaceDrag)*.012;spaceDrag=e.clientX;drawSpatial();});
+$('spatialView').addEventListener('pointerup',()=>spaceDrag=null);
+$('spatialView').addEventListener('pointercancel',()=>spaceDrag=null);

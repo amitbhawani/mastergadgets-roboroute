@@ -18,7 +18,7 @@ import java.util.*;
 
 public final class MainActivity extends Activity implements RobotLink.UI {
  private static final String USB_PERMISSION="com.mastergadgets.deliveryrobot.USB_PERMISSION";
- private RobotLink robot;private SpatialCamera camera;private GLSurfaceView gl;private EditText url,height;private TextView status,usbStatus,mapStatus;private CheckBox persistent;private ImageView preview;
+ private RobotLink robot;private PhoneInertial inertial;private SpatialCamera camera;private GLSurfaceView gl;private EditText url,height;private TextView status,usbStatus,mapStatus;private CheckBox persistent;private ImageView preview;
  private UsbManager usbManager;private UsbDeviceConnection connection;private volatile UsbSerialPort port;private SerialInputOutputManager reader;private UsbDevice device;
  private final Handler prepareHandler=new Handler(Looper.getMainLooper());private boolean usbPermissionDenied=false;private long usbRequestAt=0;private int pendingDeviceId=-1;
  private android.speech.tts.TextToSpeech tts;private volatile boolean ttsReady=false;
@@ -39,11 +39,11 @@ public final class MainActivity extends Activity implements RobotLink.UI {
  @Override public void onCreate(Bundle b){
   super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   usbManager=(UsbManager)getSystemService(Context.USB_SERVICE);
-  robot=new RobotLink(this,getPreferences(MODE_PRIVATE).getBoolean("localStop",false));
+  robot=new RobotLink(this,getPreferences(MODE_PRIVATE).getBoolean("localStop",false));inertial=new PhoneInertial(this);robot.setInertial(inertial);
   tts=new android.speech.tts.TextToSpeech(this,result->{ttsReady=result==android.speech.tts.TextToSpeech.SUCCESS;});
   LinearLayout root=new LinearLayout(this);root.setPadding(16,12,16,12);root.setOrientation(LinearLayout.HORIZONTAL);root.setBackgroundColor(Color.rgb(16,25,35));
   ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1.3f));LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(0,0,14,0);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));
-  TextView title=new TextView(this);title.setText("RoboRoute · Map Pilot 1.1");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
+  TextView title=new TextView(this);title.setText("RoboRoute · Localization validation");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
   Button connect=new Button(this);connect.setText("Connect / reset local stop");connect.setOnClickListener(v->prepareRobot());controls.addView(connect);
   usbStatus=new TextView(this);usbStatus.setText("USB: waiting for serial device");usbStatus.setTextColor(Color.WHITE);controls.addView(usbStatus);
   mapStatus=new TextView(this);mapStatus.setText("Map: waiting for camera");mapStatus.setTextColor(Color.WHITE);controls.addView(mapStatus);
@@ -75,18 +75,26 @@ public final class MainActivity extends Activity implements RobotLink.UI {
  }
  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(intent.getAction())){usbPermissionDenied=false;usbRequested=false;pendingDeviceId=-1;if(resumed)openUsb();}}
  @Override protected void onResume(){
-  super.onResume();resumed=true;robot.setActive(true);
+  super.onResume();resumed=true;inertial.start();robot.setActive(true);
   String saved=getPreferences(MODE_PRIVATE).getString("url","");
   if(!saved.isEmpty())robot.connect(saved);
   openUsb();startAr();prepareHandler.removeCallbacks(usbRetry);prepareHandler.postDelayed(usbRetry,3000);
  }
- @Override protected void onPause(){resumed=false;prepareHandler.removeCallbacks(usbRetry);if(tts!=null)tts.stop();robot.setActive(false);stopAr();closeUsb();super.onPause();}
+ @Override protected void onPause(){resumed=false;inertial.stop();prepareHandler.removeCallbacks(usbRetry);if(tts!=null)tts.stop();robot.setActive(false);stopAr();closeUsb();super.onPause();}
  @Override protected void onDestroy(){prepareHandler.removeCallbacksAndMessages(null);try{unregisterReceiver(usbEvents);}catch(Exception ignored){}closeUsb();robot.close();if(tts!=null){tts.stop();tts.shutdown();}super.onDestroy();}
+ private long terminalFailureSince=0,lastArRecovery=0;private int arRecoveryCount=0;
  private final Runnable usbRetry=new Runnable(){public void run(){
   if(!resumed)return;
   if(port!=null&&!robot.hasUsbPort())closeUsb();
   if(port==null&&usbRequested){boolean present=false;for(UsbDevice d:usbManager.getDeviceList().values())if(d.getDeviceId()==pendingDeviceId){present=true;if(usbManager.hasPermission(d)){usbRequested=false;pendingDeviceId=-1;usbPermissionDenied=false;}break;}if(!present){usbRequested=false;pendingDeviceId=-1;usbPermissionDenied=false;}else if(usbRequested&&RobotLink.now()-usbRequestAt>30000){usbRequested=false;pendingDeviceId=-1;usbPermissionDenied=true;usbDescription("USB permission timed out. Tap Connect to retry.");}}
   if(port==null&&!usbPermissionDenied)openUsb();
+  // Restart only terminal ARCore failures, never chase ordinary texture/lighting
+  // pauses. Both sides disarm and require a verified new-map alignment.
+  long now=RobotLink.now();
+  if(session!=null&&robot.terminalTrackingFailure()&&robot.stoppedForRecovery()){
+   if(terminalFailureSince==0)terminalFailureSince=now;
+   if(now-terminalFailureSince>=6000&&now-lastArRecovery>=30000&&arRecoveryCount<2){arRecoveryCount++;lastArRecovery=now;terminalFailureSince=0;stopAr();startAr();}
+  }else terminalFailureSince=0;
   prepareHandler.postDelayed(this,3000);
  }};
  private void prepareRobot(){

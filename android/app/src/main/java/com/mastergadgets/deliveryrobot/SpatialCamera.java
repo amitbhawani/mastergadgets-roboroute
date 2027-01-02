@@ -27,6 +27,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private int texture=-1;private long lastPreview=0,lastDepthAt=0,lastDepthTs=-1,depthId=0,lastFrameTs=-1,lastFloorScanAt=0,lastLumaAt=0;
  private Float floorY=null;
  private Anchor origin;
+ private final NaturalLandmarks naturalLandmarks=new NaturalLandmarks();private long lastVisualAt=0,visualId=0,lastSpatialAt=0,spatialId=0;
  private final HomeLandmark landmark=new HomeLandmark();
  private boolean persistentMode;
  private Plane floorPlane;
@@ -37,7 +38,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  private final RawFloorEvidence probeFloor=new RawFloorEvidence();
  private long probeId=0, lastProbeTs=-1, lastProbeAt=0;
  SpatialCamera(RobotLink robot,Preview preview){this.robot=robot;this.preview=preview;}
- void configure(Session s,double height,boolean persistent){landmark.reset();persistentMode=persistent;if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();probeFloor.reset();lastProbeTs=-1;lastProbeAt=0;robot.clearLocalizationProbe();robot.floorSource("waiting");depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
+ void configure(Session s,double height,boolean persistent){naturalLandmarks.reset();robot.clearVisualKeyframe();lastVisualAt=0;lastSpatialAt=0;landmark.reset();persistentMode=persistent;if(origin!=null){try{origin.detach();}catch(Exception ignored){}origin=null;}session=s;mountHeight=height;floorY=null;floorPlane=null;floorRecheck=false;floorStability.reset();rawFloorEvidence.reset();probeFloor.reset();lastProbeTs=-1;lastProbeAt=0;robot.clearLocalizationProbe();robot.floorSource("waiting");depthEnabled=s!=null&&s.getConfig().getDepthMode()!=Config.DepthMode.DISABLED;lastDepthTs=-1;lastFrameTs=-1;lastDepthAt=0;lastFloorScanAt=0;lastLumaAt=0;}
  @Override public void onSurfaceCreated(GL10 gl,EGLConfig config){int[] t=new int[1];GLES20.glGenTextures(1,t,0);texture=t[0];GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,texture);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);}
  @Override public void onSurfaceChanged(GL10 gl,int width,int height){GLES20.glViewport(0,0,width,height);}
  @Override public void onDrawFrame(GL10 gl){
@@ -48,6 +49,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    if(f.getTimestamp()==0||f.getTimestamp()==lastFrameTs)return;lastFrameTs=f.getTimestamp();
    Camera c=f.getCamera();
    // Capture pose and depth before JPEG work. A camera preview must not delay navigation samples.
+   Pose visualOrigin=null;RobotLink.PoseSample visualPose=null;
    try{
     if(c.getTrackingState()!=TrackingState.TRACKING){robot.clearLocalizationProbe();probeFloor.reset();robot.trackingLost("camera-"+c.getTrackingFailureReason().name().toLowerCase(java.util.Locale.ROOT));return;}
     Pose worldCamera=c.getPose();
@@ -63,7 +65,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
     // ARCore visual-inertial pose is independent of the floor plane. A
     // reflected/missing floor must never erase a valid home-frame position.
     // Actual camera/anchor loss still invokes trackingLost above.
-    robot.setPose(new RobotLink.PoseSample(p.tx(),p.tz(),Math.atan2(forward[2],forward[0]),t));
+    visualOrigin=worldToOrigin;visualPose=new RobotLink.PoseSample(p.tx(),p.tz(),Math.atan2(forward[2],forward[0]),t);robot.setPose(visualPose);
     Plane original=trackedParent(floorPlane);
     if(original!=null&&floorY!=null){
      float py=worldToOrigin.compose(original.getCenterPose()).ty();
@@ -85,14 +87,16 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
     // Raw depth is only new on some camera frames. Poll each distinct frame;
     // skipping 180 ms before acquisition could miss the exact new-depth frame.
     updateDepth(s,f,c,p,worldToOrigin,t,false);
-   }finally{previewFrame(f,t);}
+   }finally{previewFrame(f,c,t,visualOrigin,visualPose);}
   }catch(Exception e){robot.trackingLost("camera-exception");}
  }
- private void previewFrame(Frame f,long t){
+ private void previewFrame(Frame f,Camera c,long t,Pose origin,RobotLink.PoseSample pose){
   boolean show=robot.previewRequested()&&t-lastPreview>=500;
-  if(!show&&t-lastLumaAt<1000)return;
+  boolean learn=persistentMode&&origin!=null&&pose!=null&&t-lastVisualAt>=700;
+  if(!show&&!learn&&t-lastLumaAt<1000)return;
   try(Image image=f.acquireCameraImage()){
    if(t-lastLumaAt>=1000){lastLumaAt=t;int luma=sceneLuma(image);if(luma>=0)robot.sceneLuma(luma,t);}
+   if(learn){lastVisualAt=t;JSONArray features=naturalLandmarks.capture(f,c,origin,image);if(features!=null)robot.setVisualKeyframe(new RobotLink.VisualKeyframe(++visualId,t,pose,features));}
    if(show){lastPreview=t;byte[] jpg=toJpeg(image);if(jpg!=null){robot.jpeg(jpg);preview.show(jpg);}}
   }catch(NotYetAvailableException ignored){}catch(RuntimeException ignored){/* Preview failure is not tracking failure. */}
  }
@@ -158,6 +162,12 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
     floorY=candidate.floatValue();floorPlane=null;floorRecheck=false;rawFloorEvidence.reset();robot.floorSource("measured-raw-depth");
    }
    localizationProbe(measured,pose,now);
+   if(persistentMode&&now-lastSpatialAt>=800){
+    lastSpatialAt=now;JSONArray xyz=new JSONArray();int step=Math.max(1,(measured.size()+899)/900);
+    for(int j=0;j<measured.size();j+=step){float[] w=measured.get(j);double h=w[1]-floorY;if(h<-.3||h>3.5)continue;xyz.put(new JSONArray().put(Math.round(w[0]*100)/100.0).put(Math.round(h*100)/100.0).put(Math.round(w[2]*100)/100.0));}
+    if(xyz.length()>=12)robot.setSpatialSample(new RobotLink.DepthSample(++spatialId,now,xyz));
+   }
+
    for(float[] world:measured){
     double relative=world[1]-floorY;String kind;
     if(Math.abs(relative)<=.035){kind="floor";floorCount++;}else if(relative<=-.06||relative>=.06&&relative<=1.1){kind="obstacle";}else continue;
