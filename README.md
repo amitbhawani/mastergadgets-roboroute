@@ -1,6 +1,10 @@
+# Map Pilot 1 — supervised hardware qualification
+
+Use the new Mac ZIP in its own folder with the matched Android APK. This starts a fresh map; previous installations remain untouched. The live planner is experimental and will refuse unknown or stale floor. Do not claim unattended robot-vacuum coverage. See [START-HERE](START-HERE.txt).
+
 # Map-first research branch (not a release)
 
-See [Map-first research and acceptance gates](docs/MAP-FIRST-RESEARCH.md). This branch does not replace RC26, and markerless localization is advisory until physically qualified.
+See [Map-first research and acceptance gates](docs/MAP-FIRST-RESEARCH.md). This pilot does not replace RC26, and markerless localization is advisory until physically qualified.
 
 ## RC26 — Explore & Map / OnePlus 13R
 - Existing RC25 Home marker, V1/V2, pairing and route versions remain in the original Mac data folder. The updater backs up and compares route files before startup.

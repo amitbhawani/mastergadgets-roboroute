@@ -1,5 +1,5 @@
 # RoboRoute: map-first navigation research
-Status: software research branch, **not a hardware-qualified release**. Do not install over the working RC26 configuration. No new release assets are published by this branch.
+Status: experimental Map Pilot 1, **not a hardware-qualified release**. The matched pilot package is for a fresh installation and supervised hardware evidence only. Do not install it over the working RC26 configuration.
 
 ## Upstream source audit
 The design uses robot-vacuum architecture concepts, with independent implementations instead of copying OOMWOO Apache-2.0 source into this MIT project.
@@ -30,12 +30,12 @@ Camera derived depth is sparse when stationary, sensitive to glossy/textureless 
 - Verify robust recovery across actual Home map without repeat user actions, then review UI and release matching Mac + Android builds together. No promise of bug-free $100 product until hardware qualification.
 
 ## Build verification
-The research branch runs Node regressions and Android compilation through its own CI workflow. It produces no installer or release. The existing main RC26 is unchanged.
+The branch runs Node regressions and Android compilation through its own CI workflow. A matched pilot prerelease is published only after those build checks pass. The existing main RC26 is unchanged.
 
 ## More realistic simulation and private hardware evidence
 - `npm start -- --simulate-realistic` uses directional camera rays, an occluding obstacle model, a near-floor blind region, depth dropout, a separate sonar cone and physical geometry contact. The idealized simulator is still available via `--simulate` for deterministic planner regressions. No simulator is a faithful model of the specific OnePlus lens or physical drivetrain.
 - The realistic camera cannot see behind the robot or through furniture. The new regression demonstrates that an initial single forward image cannot certify the complete robot footprint. This is a **release blocker**, not a passed autonomous journey. Future scan acquisition must address the blind region and real observed swept footprint.
-- Research live startup is disabled unless an explicit `--research-live` flag is supplied. No installer/release is built. The new hardware qualification protocol will be adult-supervised, unloaded, enclosed and stair-free.
+- Research live startup is disabled unless an explicit `--research-live` flag is supplied. The pilot launcher explicitly supplies that flag for supervised testing only. The new hardware qualification protocol will be adult-supervised, unloaded, enclosed and stair-free.
 - During future hardware validation, opt-in `--trace-sensors` writes a bounded owner-only (0600) local JSONL file into the application's private data directory. It includes telemetry and motor commands, but no JPEG, pairing URL or access code; coordinates are private and must not be uploaded to GitHub. The stream stops on byte limit or disk backpressure, and does not control motors.
 - `node scripts/audit-sensor-trace.mjs /path/to/private-sensor-trace.jsonl` produces offline counts of unique raw depth, duplicates, sonar availability, tracking motion, nearest floor, and viable local footprints/segments. No connection to a robot, no hardware-control commands. A trace does not demonstrate closed-loop autonomy; it identifies which conditions need real engineering rather than arbitrary adjustments.
 - Release criterion: (i) documented sensor coverage and localization error on the physical unit, (ii) repeated movement with genuine observed free space including starting and turning footprint, (iii) multiple real deliveries and stops/replanning, (iv) no route or pairing regressions, (v) independent failure injection of Wi-Fi, USB, stale depth, and obstruction, (vi) the matching build review. Keep main/release unchanged until evidence exists. A passed build or regression test is not enough.
