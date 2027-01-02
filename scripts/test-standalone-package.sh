@@ -8,7 +8,7 @@ mkdir -p "$HOME" "$work/first" "$work/next"
 bash scripts/package-standalone.sh "$work/full.zip"
 unzip -q "$work/full.zip" -d "$work/first"
 unzip -q "$work/full.zip" -d "$work/next"
-app=RoboRoute-Mac-v2.1-Pilot1.3-Full
+app=RoboRoute-Mac-v2.1-Pilot1.4-Full
 data="$HOME/Library/Application Support/Master Gadgets/RoboRoute"
 check_server(){
  node --input-type=module - <<'JS'
@@ -17,7 +17,7 @@ const base='http://127.0.0.1:18082';
 let dashboard=null;
 for(let i=0;i<60;i++){try{dashboard=await fetch(base);break;}catch{await new Promise(r=>setTimeout(r,100));}}
 assert.ok(dashboard?.ok,'standalone server did not start');
-assert.match(await dashboard.text(),/MAP PILOT 1.3/);
+assert.match(await dashboard.text(),/MAP PILOT 1.4/);
 const login=await fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:'123'})});
 assert.equal(login.status,200);
 const cookie=login.headers.get('set-cookie').split(';')[0];

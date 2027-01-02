@@ -1,0 +1,82 @@
+name: RoboRoute OnePlus 13R supervised field build
+on:
+  push:
+    branches: [oneplus-room-validation]
+    paths: ['.github/workflows/oneplus-field.yml']
+permissions:
+  contents: read
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: bash scripts/test-standalone-package.sh
+      - run: bash scripts/package-standalone.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: field-mac
+          path: dist/RoboRoute-Mac-v2.1-Pilot1.4-Full.zip
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - run: |
+          javac -d /tmp/rr-anchor android/app/src/main/java/com/mastergadgets/deliveryrobot/RollingAnchors.java android/floor-test/RollingAnchorsTest.java android/app/src/main/java/com/mastergadgets/deliveryrobot/DepthFrames.java android/floor-test/DepthFramesTest.java
+          java -cp /tmp/rr-anchor com.mastergadgets.deliveryrobot.DepthFramesTest
+          java -cp /tmp/rr-anchor com.mastergadgets.deliveryrobot.RollingAnchorsTest
+      - run: gradle -p android :app:assembleDebug --no-daemon --stacktrace
+      - run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk'
+
+      - run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > /tmp/manifest.txt
+          grep -F "package: name='com.mastergadgets.deliveryrobot.pilot14' versionCode='21005'" /tmp/manifest.txt
+          grep -F "launchable-activity: name='com.mastergadgets.deliveryrobot.MainActivity'" /tmp/manifest.txt
+          cp "$APK" RoboRoute-13R-Pilot1.4.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: field-phone
+          path: RoboRoute-13R-Pilot1.4.apk
+          if-no-files-found: error
+  field:
+    if: github.event.head_commit.message == 'Package matched OnePlus 13R field preview 1.4'
+    needs: [server, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: field-*
+          merge-multiple: true
+          path: dist
+      - name: Publish matched field preview
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          test -s RoboRoute-13R-Pilot1.4.apk
+          unzip -tq RoboRoute-Mac-v2.1-Pilot1.4-Full.zip
+          sha256sum *.apk *.zip > SHA256SUMS.txt
+          gh release create v2.1.0-pilot.1.4 RoboRoute-13R-Pilot1.4.apk RoboRoute-Mac-v2.1-Pilot1.4-Full.zip SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "RoboRoute 2.1 Pilot 1.4 · OnePlus 13R field preview" --notes "Supervised hardware testing only. Full-room coverage and physical autonomous return remain unverified. The debug-signed RoboRoute 13R app installs separately. Close the old controller before connecting USB. Enter the private pairing URL and real lens height again. The standalone Mac package preserves existing Application Support data. Keep a physical stop operator beside the unloaded robot on a level clear floor. See docs/oneplus-room-validation.md on the oneplus-room-validation branch."
+          gh release view v2.1.0-pilot.1.4 --json tagName,isPrerelease,url,assets

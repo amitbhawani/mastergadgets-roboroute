@@ -14,5 +14,5 @@ fi
 export MG_DATA_DIR="${MG_DATA_DIR:-$HOME/Library/Application Support/Master Gadgets/RoboRoute}"
 umask 077
 mkdir -p "$MG_DATA_DIR" || fail "Cannot create the RoboRoute data folder."
-printf 'RoboRoute Map Pilot 1.3 — standalone, starts disarmed.\nPrivate saved maps and pairing: %s\n' "$MG_DATA_DIR"
+printf 'RoboRoute Map Pilot 1.4 — standalone, starts disarmed.\nPrivate saved maps and pairing: %s\n' "$MG_DATA_DIR"
 exec node server.mjs --research-live --trace-sensors

@@ -17,7 +17,7 @@ import com.hoho.android.usbserial.util.SerialInputOutputManager;
 import java.util.*;
 
 public final class MainActivity extends Activity implements RobotLink.UI {
- private static final String USB_PERMISSION="com.mastergadgets.deliveryrobot.USB_PERMISSION";
+ private static final String USB_PERMISSION="com.mastergadgets.deliveryrobot.pilot14.USB_PERMISSION";
  private RobotLink robot;private PhoneInertial inertial;private SpatialCamera camera;private GLSurfaceView gl;private EditText url,height;private TextView status,usbStatus,mapStatus;private CheckBox persistent;private ImageView preview;
  private UsbManager usbManager;private UsbDeviceConnection connection;private volatile UsbSerialPort port;private SerialInputOutputManager reader;private UsbDevice device;
  private final Handler prepareHandler=new Handler(Looper.getMainLooper());private boolean usbPermissionDenied=false;private long usbRequestAt=0;private int pendingDeviceId=-1;
@@ -43,7 +43,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   tts=new android.speech.tts.TextToSpeech(this,result->{ttsReady=result==android.speech.tts.TextToSpeech.SUCCESS;});
   LinearLayout root=new LinearLayout(this);root.setPadding(16,12,16,12);root.setOrientation(LinearLayout.HORIZONTAL);root.setBackgroundColor(Color.rgb(16,25,35));
   ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1.3f));LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(0,0,14,0);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));
-  TextView title=new TextView(this);title.setText("RoboRoute · Map Pilot 1.3");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
+  TextView title=new TextView(this);title.setText("RoboRoute · Map Pilot 1.4");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
   Button connect=new Button(this);connect.setText("Connect / reset local stop");connect.setOnClickListener(v->prepareRobot());controls.addView(connect);
   usbStatus=new TextView(this);usbStatus.setText("USB: waiting for serial device");usbStatus.setTextColor(Color.WHITE);controls.addView(usbStatus);
   mapStatus=new TextView(this);mapStatus.setText("Map: waiting for camera");mapStatus.setTextColor(Color.WHITE);controls.addView(mapStatus);
@@ -112,7 +112,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   List<UsbSerialDriver> list=UsbSerialProber.getDefaultProber().findAllDrivers(usbManager);
   // The official RTR front USB board is CH340G or CP2102N. Refuse all other USB devices.
   UsbSerialDriver chosen=null;for(UsbSerialDriver d:list){int vid=d.getDevice().getVendorId();if(vid==0x1a86||vid==0x10c4){if(chosen!=null){status("More than one serial device: connect only RTR-520.");return;}chosen=d;}}
-  if(chosen==null){usbDescription("No serial data device. Connect a data-capable OTG cable; if Huawei shows charging only, replug and allow USB. Close OpenBot.");return;}
+  if(chosen==null){usbDescription("No serial data device. Connect a data-capable OTG cable; if the OnePlus shows charging only, replug and allow USB. Close OpenBot.");return;}
   UsbDevice d=chosen.getDevice();
   if(!usbManager.hasPermission(d)){usbRequested=true;usbRequestAt=RobotLink.now();pendingDeviceId=d.getDeviceId();usbDescription("Serial board detected — approve Android USB access.");Intent intent=new Intent(USB_PERMISSION).setPackage(getPackageName());int flags=PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0);usbManager.requestPermission(d,PendingIntent.getBroadcast(this,d.getDeviceId(),intent,flags|PendingIntent.FLAG_ONE_SHOT));return;}
   try{
