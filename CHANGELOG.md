@@ -1,3 +1,9 @@
+# Unreleased — map-first research
+
+- Global frontier planning, persistent pins, conservative replanning, stationary depth-to-map candidate search.
+- Research-only directional occlusion/sonar simulation and private raw telemetry evidence capture.
+- Hardware navigation acceptance pending; no release or update package.
+
 ## 2.0.0-rc.26
 - Supervised bounded Explore & Map with fresh floor footprint validation and separate Android mode/watchdog; zero on loss and retain persisted map, routes unchanged.
 - Raw-depth floor recovery using confidence-filtered measured point distribution and stationary stability, no synthesized floor. Route start/heading and Android model diagnostics.

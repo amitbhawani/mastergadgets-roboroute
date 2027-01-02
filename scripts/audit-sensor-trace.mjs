@@ -1,0 +1,31 @@
+// Offline measurement audit. No HTTP, no USB, no commands to any robot.
+import fs from 'node:fs';
+import {wrap,dist,validPose,finite,Grid,DEPTH_TTL,SONAR_TTL} from '../navigation.mjs';
+import {cameraEvidenceStats} from '../sensor-model.mjs';
+import {freshProfile,liveClear,liveSegment} from '../map-first.mjs';
+export function auditTrace(rows){
+ const stats={telemetry:0,poseSamples:0,freshUniqueDepth:0,duplicateDepth:0,missingDepth:0,staleSonar:0,bumper:0,poseJumps:0,fullFootprints:0,forwardSegments:0,nearFloorMin:null,rawDistance:0,commands:0,nonzeroOutputs:0,largestGapMs:0};
+ let prior=null,lastDepth=-1,lastSession=null,lastAt=null,grid=new Grid(),profile=null;
+ for(const row of rows){
+  if(row.kind==='command'){stats.commands++;if(row.sample?.l||row.sample?.r)stats.nonzeroOutputs++;continue;}
+  if(row.kind!=='telemetry'||!finite(row.ms,0,3600000)||!row.sample)continue;
+  const v=row.sample;stats.telemetry++;if(lastAt!==null)stats.largestGapMs=Math.max(stats.largestGapMs,row.ms-lastAt);lastAt=row.ms;
+  if(v.session!==lastSession){grid=new Grid();prior=null;lastDepth=-1;lastSession=v.session;profile=null;}
+  if(!finite(v.sonarAge,0,SONAR_TTL)||!finite(v.sonar,0,300))stats.staleSonar++;if(v.bumper)stats.bumper++;
+  if(!v.tracking||!validPose(v.pose)||!finite(v.poseAge,0,700)){prior=null;continue;}
+  const p=v.pose;stats.poseSamples++;if(prior){const d=dist(p,prior.pose);if(d>.35||Math.abs(wrap(p.yaw-prior.pose.yaw))>.7)stats.poseJumps++;else stats.rawDistance+=d;}
+  prior={pose:p};profile??=freshProfile(p,10);
+  if(!Array.isArray(v.points)||!finite(v.depthAge,0,DEPTH_TTL)){stats.missingDepth++;continue;}
+  if(!Number.isSafeInteger(v.depthId)||v.depthId<=lastDepth){stats.duplicateDepth++;continue;}
+  lastDepth=v.depthId;grid.evidence(v.points,row.ms);stats.freshUniqueDepth++;
+  const c=cameraEvidenceStats(p,v.points);if(c.nearestFloor!==null)stats.nearFloorMin=stats.nearFloorMin===null?c.nearestFloor:Math.min(stats.nearFloorMin,c.nearestFloor);
+  if(liveClear(grid,p,profile,new Set(),row.ms))stats.fullFootprints++;
+  if(liveSegment(grid,p,{x:p.x+.20*Math.cos(p.yaw),z:p.z+.20*Math.sin(p.yaw)},profile,new Set(),row.ms))stats.forwardSegments++;
+ }
+ return {...stats,rawDistance:Math.round(stats.rawDistance*100)/100,hardwareAcceptance:'NOT ESTABLISHED: offline observations only'};
+}
+if(process.argv[1]&&new URL('file://'+process.argv[1]).href===import.meta.url){
+ const file=process.argv[2];if(!file||fs.statSync(file).size>20_000_000)throw Error('Provide a local trace under 20 MB.');
+ const rows=fs.readFileSync(file,'utf8').trim().split('\n').filter(Boolean).map(l=>JSON.parse(l));
+ console.log(JSON.stringify(auditTrace(rows),null,2));
+}

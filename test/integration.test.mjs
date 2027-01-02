@@ -11,7 +11,7 @@ const wait=async fn=>{for(let i=0;i<100;i++){if(await fn())return;await sleep(30
 const id='a'.repeat(32),checks={physical:true,lifted:true,direction:true,stop:true,loss:true,sonar:true,clear:true};
 test('real localhost HTTP + WebSocket mock Android: authorization, live motor output, timeout, iPad transfer, rejection',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mg2-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const port=18088,server=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,MG_PORT:String(port),MG_PIN:'test-code',MG_DATA_DIR:dir}});t.after(()=>server.kill('SIGTERM'));let log='';server.stdout.on('data',x=>log+=x);server.stderr.on('data',x=>log+=x);await wait(()=>log.includes('Access code'));
+ const port=18088,server=spawn(process.execPath,['server.mjs','--research-live'],{cwd:new URL('..',import.meta.url),env:{...process.env,MG_PORT:String(port),MG_PIN:'test-code',MG_DATA_DIR:dir}});t.after(()=>server.kill('SIGTERM'));let log='';server.stdout.on('data',x=>log+=x);server.stderr.on('data',x=>log+=x);await wait(()=>log.includes('Access code'));
  const base='http://127.0.0.1:'+port,key=fs.readFileSync(path.join(dir,'phone-key.txt'),'utf8').trim();
  assert.equal((await fetch(base+'/api/state')).status,401);const wrong=new WebSocket('ws://127.0.0.1:'+port+'/robot/wrong');const [error]=await once(wrong,'error');assert.match(error.message,/403/);
  const login=await fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:'test-code'})});assert.equal(login.status,200);const cookie=login.headers.get('set-cookie').split(';')[0];

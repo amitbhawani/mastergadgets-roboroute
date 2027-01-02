@@ -1,0 +1,13 @@
+import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {once} from 'node:events';
+import {SensorTrace} from '../sensor-trace.mjs';import {auditTrace} from '../scripts/audit-sensor-trace.mjs';import {SensorWorld} from '../sensor-model.mjs';
+test('opt-in local trace is bounded, private, and excludes keys and images',async t=>{
+ const d=fs.mkdtempSync(path.join(os.tmpdir(),'rr-trace-'));t.after(()=>fs.rmSync(d,{recursive:true,force:true}));const file=path.join(d,'local.jsonl');let ms=0;const tr=new SensorTrace(file,{maxBytes:2048,clock:()=>ms});await once(tr.stream,'open');
+ tr.sample({type:'telemetry',seq:1,session:'x',pin:'123',key:'secret',image:'jpeg',pose:{x:1,z:2,yaw:0}});ms+=100;tr.command({l:0,r:0,mode:'disarmed',key:'secret'});tr.close();await once(tr.stream,'close');
+ const content=fs.readFileSync(file,'utf8');assert.ok(!content.includes('secret')&&!content.includes('jpeg')&&!content.includes('123'));assert.equal(fs.statSync(file).mode&0o777,0o600);
+ const t2=new SensorTrace(path.join(d,'bound.jsonl'),{maxBytes:200});await once(t2.stream,'open');assert.equal(t2.sample({type:'telemetry',points:Array(200).fill([1,2,'floor'])}),false);await once(t2.stream,'close');
+});
+test('offline audit reports raw depth coverage and does not convert observations to hardware acceptance',()=>{
+ const p={x:.075,z:.075,yaw:0},points=new SensorWorld().depth(p);
+ const rows=[1,2,3].map((n)=>({kind:'telemetry',ms:n*100,sample:{session:'a',tracking:true,pose:p,poseAge:0,depthId:n===3?2:n,depthAge:0,points,sonar:250,sonarAge:n===3?900:0}}));
+ const r=auditTrace(rows);assert.equal(r.freshUniqueDepth,2);assert.equal(r.duplicateDepth,1);assert.equal(r.staleSonar,1);assert.equal(r.fullFootprints,0);assert.match(r.hardwareAcceptance,/NOT ESTABLISHED/);
+});

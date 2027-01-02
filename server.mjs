@@ -6,10 +6,12 @@ import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {WebSocketServer,WebSocket} from 'ws';
 import {RobotEngine} from './engine.mjs';
+import {SensorTrace} from './sensor-trace.mjs';
 import {Simulator} from './simulator.mjs';
 import {RouteStore} from './route-store.mjs';
 import {lanAddresses,pairingLines} from './network.mjs';
-const root=path.dirname(fileURLToPath(import.meta.url)),args=process.argv.slice(2),sim=args.includes('--simulate'),port=Number(process.env.MG_PORT||8081),data=process.env.MG_DATA_DIR||path.join(root,'data');
+const root=path.dirname(fileURLToPath(import.meta.url)),args=process.argv.slice(2),sim=args.includes('--simulate')||args.includes('--simulate-realistic'),port=Number(process.env.MG_PORT||8081),data=process.env.MG_DATA_DIR||path.join(root,'data');
+if(!sim&&!args.includes('--research-live'))throw Error('Research branch is simulation-only by default. Use --simulate-realistic for a forward-camera model. Hardware validation requires an explicit research-live launch and an attending operator.');
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid port');
 fs.mkdirSync(data,{recursive:true,mode:0o700});
 const keyFile=path.join(data,'phone-key.txt');
@@ -18,11 +20,13 @@ if(!/^[0-9a-f]{48}$/.test(key))throw Error('Invalid private pairing key');
 if(!fs.existsSync(keyFile))fs.writeFileSync(keyFile,key+'\n',{mode:0o600,flag:'wx'});
 const pin=process.env.MG_PIN||String(crypto.randomInt(100,1000)),cookie=crypto.randomBytes(32).toString('hex');
 let bot=null,simulator=null,frame=null,frameAt=0,frameSeq=0;
+const trace=!sim&&args.includes('--trace-sensors')?new SensorTrace(path.join(data,'private-sensor-trace-'+Date.now()+'.jsonl')):null;
 const engine=new RobotEngine({live:!sim,store:sim?null:new RouteStore(path.join(data,'live-routes.json')),send:c=>{
+ trace?.command(c);
  if(sim)simulator?.command(c);
  else if(bot?.readyState===WebSocket.OPEN){if(bot.bufferedAmount>16384){bot.terminate();return;}bot.send(JSON.stringify(c));}
 }});
-if(sim){simulator=new Simulator(engine);simulator.start();}
+if(sim){simulator=new Simulator(engine,{realistic:args.includes('--simulate-realistic')});simulator.start();}
 const privateIP=ip=>/^(?:127\.0\.0\.1|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test((ip||'').replace(/^::ffff:/,''))||ip==='::1';
 const auth=req=>String(req.headers.cookie||'').split(/;\s*/).includes('mg_session='+cookie);
 const send=(res,status,v,extra={})=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...extra});res.end(JSON.stringify(v));};
@@ -67,14 +71,14 @@ server.on('upgrade',(req,socket,head)=>{
  wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));
 });
 wss.on('connection',ws=>{
- if(bot){ws.terminate();return;}bot=ws;frame=null;engine.newPhone();console.log('Android robot link connected.');
+ if(bot){ws.terminate();return;}bot=ws;frame=null;trace?.event('connect');engine.newPhone();console.log('Android robot link connected.');
  let alive=true;ws.on('pong',()=>alive=true);const ping=setInterval(()=>{if(!alive){ws.terminate();return;}alive=false;ws.ping();},4000);
  ws.on('message',(data,binary)=>{
   if(binary){if(data.length>300&&data.length<300000&&data[0]===255&&data[1]===216&&data.at(-2)===255&&data.at(-1)===217){frame=Buffer.from(data);frameAt=Date.now();frameSeq++;}return;}
-  try{const v=JSON.parse(data.toString());if(v.type==='telemetry')engine.report(v);}
+  try{const v=JSON.parse(data.toString());if(v.type==='telemetry'){trace?.sample(v);engine.report(v);}}
   catch(e){console.warn('Invalid phone message; closing link.');ws.terminate();}
  });
- ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearInterval(ping);if(bot===ws){bot=null;frame=null;engine.disconnect();console.log('Robot link disconnected.');}});
+ ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearInterval(ping);if(bot===ws){bot=null;frame=null;engine.disconnect();trace?.event('disconnect');console.log('Robot link disconnected.');}});
 });
 const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
@@ -85,5 +89,5 @@ server.listen(port,'0.0.0.0',()=>{
  for(const line of pairingLines(addresses,port,key,sim))console.log(line);
  console.log('Keep this private. No port forwarding. Physical stop operator required.');
 });
-let shutting=false;function shutdown(){if(shutting)return;shutting=true;clearInterval(timer);engine.stop('Server stopped.',true);simulator?.close();setTimeout(()=>{bot?.terminate();server.close();process.exit(0);},250).unref();}
+let shutting=false;function shutdown(){if(shutting)return;shutting=true;clearInterval(timer);engine.stop('Server stopped.',true);simulator?.close();trace?.event('shutdown');trace?.close();setTimeout(()=>{bot?.terminate();server.close();process.exit(0);},250).unref();}
 server.on('error',e=>{console.error(e.message);shutdown();});process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);process.on('uncaughtException',e=>{console.error(e);shutdown();});
