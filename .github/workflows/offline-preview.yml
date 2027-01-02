@@ -1,0 +1,27 @@
+name: Offline preview verification
+on:
+  push:
+    branches: [map-first-navigation]
+    paths: ['preview/**','scripts/build-offline-preview.mjs','scripts/test-offline-preview.mjs','simulator.mjs','.github/workflows/offline-preview.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm install --no-save --package-lock=false playwright
+      - run: node scripts/build-offline-preview.mjs
+      - run: node scripts/test-offline-preview.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-offline-preview
+          path: |
+            dist/RoboRoute-Interactive-Preview.html
+            preview-evidence/
