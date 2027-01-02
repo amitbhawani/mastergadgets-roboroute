@@ -1,0 +1,44 @@
+name: Publish standalone Mac package
+on:
+  push:
+    branches: [localization-validation]
+    paths:
+      - 'scripts/Start-Standalone.command'
+      - 'scripts/Import-Existing-Map.command'
+      - 'scripts/package-standalone.sh'
+      - 'scripts/test-standalone-package.sh'
+      - '.github/workflows/standalone-mac.yml'
+permissions:
+  contents: read
+jobs:
+  standalone:
+    if: contains(github.event.head_commit.message, 'Publish standalone Mac')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: bash scripts/test-standalone-package.sh
+      - run: bash scripts/package-standalone.sh
+      - name: Add full Mac build to existing matched Pilot 1.3 release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          test -s RoboRoute-Mac-v2.1-Pilot1.3-Full.zip
+          unzip -tq RoboRoute-Mac-v2.1-Pilot1.3-Full.zip
+          sha256sum RoboRoute-Mac-v2.1-Pilot1.3-Full.zip > SHA256-Mac-Full.txt
+          gh release view v2.1.0-pilot.1.3 --json assets --jq '.assets[].name' | grep -Fx 'RoboRoute-Android-v2.1-Pilot1.3.apk'
+          gh release upload v2.1.0-pilot.1.3 RoboRoute-Mac-v2.1-Pilot1.3-Full.zip SHA256-Mac-Full.txt
+          printf '%s\n\n' 'RECOMMENDED MAC DOWNLOAD: RoboRoute-Mac-v2.1-Pilot1.3-Full.zip. The full build runs independently without any earlier installation. Map, routes and pairing are kept at ~/Library/Application Support/Master Gadgets/RoboRoute, separate from the download folder. Use the same Pilot 1.3 Android APK. The optional previous in-place updater is not required. Real-world autonomous acceptance remains pending.' > /tmp/rr-notes
+          gh release view v2.1.0-pilot.1.3 --json body --jq .body >> /tmp/rr-notes
+          gh release edit v2.1.0-pilot.1.3 --notes-file /tmp/rr-notes
+          gh release view v2.1.0-pilot.1.3 --json assets,url,tagName

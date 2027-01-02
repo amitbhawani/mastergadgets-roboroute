@@ -6,6 +6,7 @@ permissions:
   contents: read
 jobs:
   mac:
+    if: ${{ !contains(github.event.head_commit.message, 'Publish standalone Mac') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -24,6 +25,7 @@ jobs:
           path: dist/RoboRoute-Mac-v2.1-Pilot1.3-Update.zip
           if-no-files-found: error
   android:
+    if: ${{ !contains(github.event.head_commit.message, 'Publish standalone Mac') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

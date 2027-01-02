@@ -82,3 +82,15 @@ If this project is useful, consider starring it, opening an issue with your hard
 RoboRoute's original source is available under the [MIT license](LICENSE); dependencies remain subject to their own licenses and terms.
 
 Direct RC manual mode requires fresh front sonar for forward motion and the Mac commands zero at or below the selected clearance (60 cm preselected; phone backup: 45 cm). It does not provide turn/reverse collision avoidance or a measured speed limit. Operate unloaded, directly in sight, adult at physical power switch, no children, pets, stairs or obstacles nearby; hold an arrow to move and release to stop. It permits supervised route teaching with valid tracking and sonar, not automatic delivery. Protected autonomous driving remains independently commissioned and sonar-interlocked.
+
+### Standalone Mac distribution (recommended from Pilot 1.3 onward)
+
+Future Mac packages should be full, self-contained builds carrying the server,
+dashboard, all localization modules and locked Node dependency; do not require
+any previously installed folder. Use `scripts/package-standalone.sh` and
+`scripts/test-standalone-package.sh` for release packaging. The standalone
+launcher stores map, route, visual and spatial sidecars and pairing in
+`~/Library/Application Support/Master Gadgets/RoboRoute`, not the extracted
+application folder. Deleting earlier download folders is safe after the user
+has moved to this storage. Import of legacy map data is optional, explicit, and
+never overwrites data already in the new location. Keep the actual data private.
