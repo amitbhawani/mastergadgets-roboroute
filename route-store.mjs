@@ -2,10 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {Grid, finite, validateRoute, validPose, dist} from './navigation.mjs';
 import {validateProfile} from './map-first.mjs';
+import {LOCAL_FRAME} from './local-map-frame.mjs';
 const SLOTS=['kitchen','home'];
 export const MAX_VERSIONS=40;
 export const HOME_FRAME='mg-home-landmark-v1';
-export function validDraft(a){return a?.format===1&&a.frame===HOME_FRAME&&SLOTS.includes(a.slot)&&Number.isSafeInteger(a.version)&&a.version>=1&&a.version<=MAX_VERSIONS&&Array.isArray(a.points)&&a.points.length>=1&&a.points.length<=1000&&a.points.every(validPose)&&a.points.slice(1).every((p,i)=>dist(p,a.points[i])<=1);}
+export function validDraft(a){return a?.format===1&&[HOME_FRAME,LOCAL_FRAME].includes(a.frame)&&SLOTS.includes(a.slot)&&Number.isSafeInteger(a.version)&&a.version>=1&&a.version<=MAX_VERSIONS&&Array.isArray(a.points)&&a.points.length>=1&&a.points.length<=1000&&a.points.every(validPose)&&a.points.slice(1).every((p,i)=>dist(p,a.points[i])<=1);}
 
 function reframe(versions,session){return versions.map(v=>({...v,routes:Object.fromEntries(Object.entries(v.routes).map(([k,r])=>[k,{...r,session}]))}));}
 function validRoutes(routes,session){
@@ -20,24 +21,28 @@ function validRoutes(routes,session){
 export class RouteStore {
  constructor(file){this.file=file;}
  get navFile(){return this.file+'.navigation-home-v1';}
- loadHomeNavigation(){try{const p=JSON.parse(fs.readFileSync(this.navFile,'utf8'));return validateProfile(p)?p:null;}catch{return null;}}
- saveHomeNavigation(p){if(!validateProfile(p))throw Error('Invalid home navigation settings.');fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});const tmp=this.navFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(p),{mode:0o600});fs.renameSync(tmp,this.navFile);}
+ navPath(frame){return frame===LOCAL_FRAME?this.file+'.navigation-local-v1':this.navFile;}
+ persistentPath(frame){return this.file+(frame===LOCAL_FRAME?'.local-v1':'.home-v1');}
+ hasPersistent(frame){return fs.existsSync(this.persistentPath(frame));}
+ loadHomeNavigation(frame=HOME_FRAME){try{const p=JSON.parse(fs.readFileSync(this.navPath(frame),'utf8'));return validateProfile(p)?p:null;}catch{return null;}}
+ saveHomeNavigation(p,frame=HOME_FRAME){if(!validateProfile(p))throw Error('Invalid home navigation settings.');fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});const file=this.navPath(frame),tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(p),{mode:0o600});fs.renameSync(tmp,file);}
  get draftFile(){return this.file+'.draft-home-v1';}
- loadDraft(session){try{const a=JSON.parse(fs.readFileSync(this.draftFile,'utf8'));return validDraft(a)?{slot:a.slot,version:a.version,points:a.points,session,autoContinue:false,pauseReason:'Restored draft — confirm home marker and return to last tracked point.'}:null;}catch{return null;}}
- saveDraft(draft){const a={format:1,frame:HOME_FRAME,slot:draft.slot,version:draft.version,points:draft.points};if(!validDraft(a))throw Error('Invalid draft coordinates.');fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});const tmp=this.draftFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(a),{mode:0o600});fs.renameSync(tmp,this.draftFile);}
- clearDraft(archive=false){try{if(archive)fs.renameSync(this.draftFile,this.draftFile+'.archived-'+Date.now());else fs.unlinkSync(this.draftFile);}catch(e){if(e.code!=='ENOENT')throw e;}}
+ draftPath(frame){return frame===LOCAL_FRAME?this.file+'.draft-local-v1':this.draftFile;}
+ loadDraft(session,frame=HOME_FRAME){try{const a=JSON.parse(fs.readFileSync(this.draftPath(frame),'utf8'));return validDraft(a)&&a.frame===frame?{slot:a.slot,version:a.version,points:a.points,session,autoContinue:false,pauseReason:'Restored draft — confirm home marker and return to last tracked point.'}:null;}catch{return null;}}
+ saveDraft(draft,frame=HOME_FRAME){const a={format:1,frame,slot:draft.slot,version:draft.version,points:draft.points};if(!validDraft(a))throw Error('Invalid draft coordinates.');fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});const file=this.draftPath(frame),tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(a),{mode:0o600});fs.renameSync(tmp,file);}
+ clearDraft(archive=false,frame=HOME_FRAME){const file=this.draftPath(frame);try{if(archive)fs.renameSync(file,file+'.archived-'+Date.now());else fs.unlinkSync(file);}catch(e){if(e.code!=='ENOENT')throw e;}}
 
  loadPersistent(frame,session,now){
-  if(frame!==HOME_FRAME)return null;
-  const saved=new RouteStore(this.file+'.home-v1').load(frame,now);if(!saved)return null;
+  if(![HOME_FRAME,LOCAL_FRAME].includes(frame))return null;
+  const saved=new RouteStore(this.persistentPath(frame)).load(frame,now);if(!saved)return null;
   const versions=reframe(saved.versions,session);
   return {...saved,versions,routes:versions.find(v=>v.id===saved.selectedVersion)?.routes||{}};
  }
  savePersistent(frame,session,routes,grid,versionState,calibration){
-  if(frame!==HOME_FRAME)throw Error('Home marker frame not verified.');
+  if(![HOME_FRAME,LOCAL_FRAME].includes(frame))throw Error('Home map frame not verified.');
   if(versionState.versions.some(v=>!validRoutes(v.routes,session)))throw Error('Route coordinates do not match the current session.');
   const versions=reframe(versionState.versions,frame);
-  new RouteStore(this.file+'.home-v1').save(frame,versions.find(v=>v.id===versionState.selectedVersion)?.routes||{},grid,{versions,selectedVersion:versionState.selectedVersion,calibration});
+  new RouteStore(this.persistentPath(frame)).save(frame,versions.find(v=>v.id===versionState.selectedVersion)?.routes||{},grid,{versions,selectedVersion:versionState.selectedVersion,calibration});
  }
  load(session,now){
   try{

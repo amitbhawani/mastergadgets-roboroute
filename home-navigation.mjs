@@ -5,9 +5,9 @@ const check=(v,m)=>{if(!v)throw Error(m);},zero=()=>({l:0,r:0}),motion=c=>c.l!==
 export class HomeNavigation{
  constructor(e){this.e=e;this.profile=null;this.active=null;this.preview=null;this.last=null;this.risk=new Map();this.lastSonar=null;this.stats=null;this.statsAt=-Infinity;}
  reset(){this.profile=null;this.active=null;this.preview=null;this.risk.clear();this.lastSonar=null;this.stats=null;this.statsAt=-Infinity;}
- restore(){this.reset();const p=this.e.store?.loadHomeNavigation?.();if(validateProfile(p))this.profile=p;}
+ restore(){this.reset();const p=this.e.store?.loadHomeNavigation?.(this.e.persistentFrame);if(validateProfile(p))this.profile=p;}
  confirm(){if(this.profile)return;const e=this.e,p=e.routes.kitchen?.points[0]||e.routes.home?.points.at(-1)||e.pose;this.write(freshProfile(p));}
- write(p){check(validateProfile(p),'Invalid map settings.');this.e.store?.saveHomeNavigation?.(p);this.profile=p;this.statsAt=-Infinity;}
+ write(p){check(validateProfile(p),'Invalid map settings.');this.e.store?.saveHomeNavigation?.(p,this.e.persistentFrame);this.profile=p;this.statsAt=-Infinity;}
  stationary(){const e=this.e;return e.mode==='idle'&&!e.armed&&e.mapReady&&e.persistentRequested&&e.tracking&&e.recordStationary&&!e.mapDraft&&!motion(e.cmd)&&!motion(e.manualDemand);}
  prepare(id){this.e.own(id);check(this.stationary(),'Stop and confirm the Home marker; wait for stationary tracking.');check(this.profile,'Confirm the Home reference first.');}
  configure(id,radius){this.prepare(id);check(SURVEY_RADII.includes(radius),'Choose a 2, 5 or 10 metre mapping radius.');this.write({...this.profile,radius});this.preview=null;this.e.status='Mapping boundary set to '+radius+' m around Home. Existing map and routes retained.';}

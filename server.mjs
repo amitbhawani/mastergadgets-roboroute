@@ -35,7 +35,7 @@ const attempts=new Map();
 let failedLogins=0;
 function dispatch(a,id,v){
  switch(a){
- case 'confirm-map':return engine.confirmMap(id,v.teachFromHome===true);case 'claim':return engine.claim(id);case 'heartbeat':return engine.heartbeat(id);case 'release-owner':return engine.releaseOwner(id);
+ case 'local-map':return engine.confirmLocalMap(id,v.kind);case 'confirm-map':return engine.confirmMap(id,v.teachFromHome===true);case 'claim':return engine.claim(id);case 'heartbeat':return engine.heartbeat(id);case 'release-owner':return engine.releaseOwner(id);
  case 'arm':return engine.arm(id,v.mode,v.checks);case 'start-drive':return engine.startDrive(id,v.checks,v.mode);case 'reset':return engine.reset(id);case 'stop':return engine.stop();
  case 'finish-manual':return engine.finishManual(id);case 'geometry':return engine.setGeometry(id,v.radius);case 'manual':return engine.manual(id,v.l,v.r,v.seq);case 'release':return engine.release(id,v.seq);
  case 'map-radius':return engine.homeNav.configure(id,v.radius);case 'map-home':return engine.homeNav.setHome(id);case 'map-target':return engine.homeNav.plan(id,v.target);case 'map-pin':return engine.homeNav.saveTarget(id,v.name);case 'map-survey':return engine.homeNav.begin(id,'survey',v.checks);case 'map-go':return engine.homeNav.begin(id,'point',v.checks,v.name);case 'map-stop':return engine.homeNav.stop(id);
@@ -82,7 +82,7 @@ wss.on('connection',ws=>{
 });
 const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute Map Pilot 1 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute Map Pilot 1.1 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);

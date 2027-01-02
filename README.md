@@ -1,17 +1,17 @@
-# Map Pilot 1 — supervised hardware qualification
+# Map Pilot 1.1 — markerless mapping, supervised hardware qualification
 
 Use the new Mac ZIP in its own folder with the matched Android APK. This starts a fresh map; previous installations remain untouched. The live planner is experimental and will refuse unknown or stale floor. Do not claim unattended robot-vacuum coverage. See [START-HERE](START-HERE.txt).
 
 # Map-first research branch (not a release)
 
-See [Map-first research and acceptance gates](docs/MAP-FIRST-RESEARCH.md). This pilot does not replace RC26, and markerless localization is advisory until physically qualified.
+See [Map-first research and acceptance gates](docs/MAP-FIRST-RESEARCH.md). This pilot does not replace RC26, and new maps no longer require a printed marker. Create a map while stationary using ARCore camera/IMU tracking. On restart, confirm a fresh consistent real-depth match to the saved map before movement. Uncertain matches remain stopped. Physical qualification is pending.
 
 ## RC26 — Explore & Map / OnePlus 13R
 - Existing RC25 Home marker, V1/V2, pairing and route versions remain in the original Mac data folder. The updater backs up and compares route files before startup.
 - New supervised bounded Explore & Map uses only fresh measured footprint-clear floor, encoder and pose checks, 100 cm sonar clearance and low measured speed. No reverse or blind turns; stops on loss, no frontier, stall, or scan limit (60 s / 4 m / 2 m radius / 12 steps).
 - Measured raw-depth floor recovery can establish a floor when ARCore has not identified a plane, using actual confidence-filtered depth across a broad footprint and a stationary temporal stability check. Cannot create depth from reflections/no-return.
 - Start landmarks and alignment distance/heading on saved routes. Phone model and floor-source diagnostics.
-- Matched Android APK uses Google ARCore-compatible Android phones including OnePlus 13R. Not tested on that physical device. Use original Home marker, measure lens height and match previous camera mounting position. Never operate unattended or allow children to drive.
+- Matched Android APK uses Google ARCore-compatible Android phones including OnePlus 13R. Not tested on that physical device. No printed marker for new maps; measure lens height and keep the camera mounting position fixed. Never operate unattended or allow children to drive.
 - Before any physical autonomy, confirm actual braking, manual directions, physical stop, loss watchdog, sonar, clear level floor and no nearby people/pets/stairs. No motion re-arms automatically after a fault.
 
 # Master Gadgets RoboRoute
@@ -67,7 +67,7 @@ The first target is RTR-520 with Huawei P30 (actual phone/firmware compatibility
 
 Read the full [setup guide](docs/SETUP.md) and [hardware acceptance checklist](HARDWARE-AND-ACCEPTANCE.md). Never bypass hardware or safety checks. Start with all wheels securely lifted, no payload, and an operator at the physical cutoff.
 
-**Important limitations:** persistent routes require the same unchanged landmark and mount, fresh ARCore tracking, and verified live clearance. Temporary mode remains session-only. This is landmark-based relocalization, not markerless whole-home SLAM; no autonomous dead reckoning, drop-off detection or certified collision avoidance. The published test record distinguishes simulated/automated checks from unverified live tests.
+**Important limitations (legacy route mode):** persistent legacy routes require the same unchanged landmark and mount, fresh ARCore tracking, and verified live clearance. Temporary mode remains session-only. This is landmark-based relocalization, not markerless whole-home SLAM; no autonomous dead reckoning, drop-off detection or certified collision avoidance. The published test record distinguishes simulated/automated checks from unverified live tests.
 
 ## Development
 

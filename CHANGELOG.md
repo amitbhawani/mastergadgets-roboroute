@@ -1,3 +1,10 @@
+# Map Pilot 1.1 (v2.1.0-pilot.1.1)
+
+- Markerless local camera/IMU origin, persistent map and destination pins.
+- Restart alignment from two consistent live-depth scans, followed by explicit stationary location confirmation. Uncertain location remains stopped.
+- Separate storage for legacy marker maps and new markerless maps. Existing paired prerelease remains unchanged.
+- Matched Mac and Android builds; physical autonomous operation not yet qualified.
+
 # Unreleased — map-first research
 
 - Global frontier planning, persistent pins, conservative replanning, stationary depth-to-map candidate search.

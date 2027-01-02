@@ -1,4 +1,4 @@
-name: Map Pilot 1 matched build
+name: Map Pilot 1.1 matched build
 on:
   push:
     branches: [map-first-navigation]
@@ -20,8 +20,8 @@ jobs:
       - run: bash scripts/package-map-pilot.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: RoboRoute-Mac-v2.1-Pilot1
-          path: dist/RoboRoute-Mac-v2.1-Pilot1.zip
+          name: RoboRoute-Mac-v2.1-Pilot1.1
+          path: dist/RoboRoute-Mac-v2.1-Pilot1.1.zip
           if-no-files-found: error
   android:
     runs-on: ubuntu-latest
@@ -44,14 +44,14 @@ jobs:
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           mkdir -p dist
-          cp "$APK" dist/RoboRoute-Android-v2.1-Pilot1.apk
+          cp "$APK" dist/RoboRoute-Android-v2.1-Pilot1.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: RoboRoute-Android-v2.1-Pilot1
-          path: dist/RoboRoute-Android-v2.1-Pilot1.apk
+          name: RoboRoute-Android-v2.1-Pilot1.1
+          path: dist/RoboRoute-Android-v2.1-Pilot1.1.apk
           if-no-files-found: error
   publish-pilot:
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Build Map Pilot 1')
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Build Map Pilot 1.1')
     needs: [mac, android]
     runs-on: ubuntu-latest
     permissions:
@@ -59,7 +59,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: RoboRoute-*-v2.1-Pilot1
+          pattern: RoboRoute-*-v2.1-Pilot1.1
           merge-multiple: true
           path: dist
       - name: Publish matched hardware-testing prerelease
@@ -68,7 +68,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
-          test -s RoboRoute-Android-v2.1-Pilot1.apk
-          test -s RoboRoute-Mac-v2.1-Pilot1.zip
+          test -s RoboRoute-Android-v2.1-Pilot1.1.apk
+          test -s RoboRoute-Mac-v2.1-Pilot1.1.zip
           sha256sum *.apk *.zip > SHA256SUMS.txt
-          gh release create v2.1.0-pilot.1 RoboRoute-Android-v2.1-Pilot1.apk RoboRoute-Mac-v2.1-Pilot1.zip SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "RoboRoute 2.1 Map Pilot 1 — supervised hardware test" --notes "Experimental map-first paired Mac and Android build for OnePlus 13R. Fresh map, prior installation untouched. Real sensor evidence required; no synthetic data in live mode. Stationary diagnostics, supervised manual steering, bounded mapping and known-clear point navigation. Physical autonomous operation has not been qualified. Use unloaded in an adult-supervised level enclosed test area. Not a production or unattended release."
+          gh release create v2.1.0-pilot.1.1 RoboRoute-Android-v2.1-Pilot1.1.apk RoboRoute-Mac-v2.1-Pilot1.1.zip SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "RoboRoute 2.1 Map Pilot 1.1 — supervised hardware test" --notes "Experimental map-first paired Mac and Android build for OnePlus 13R. Markerless local map creation and reviewed restart matching, prior installation untouched. Real sensor evidence required; no synthetic data in live mode. Stationary diagnostics, supervised manual steering, bounded mapping and known-clear point navigation. Physical autonomous operation has not been qualified. Use unloaded in an adult-supervised level enclosed test area. Not a production or unattended release."

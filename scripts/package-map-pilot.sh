@@ -2,12 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
-out="${1:-$root/dist/RoboRoute-Mac-v2.1-Pilot1.zip}"
+out="${1:-$root/dist/RoboRoute-Mac-v2.1-Pilot1.1.zip}"
 mkdir -p "$(dirname "$out")"
 out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-name=RoboRoute-Mac-v2.1-Pilot1
+name=RoboRoute-Mac-v2.1-Pilot1.1
 dir="$work/$name"
 mkdir -p "$dir/scripts" "$dir/node_modules"
 cp -pr public "$dir/public"

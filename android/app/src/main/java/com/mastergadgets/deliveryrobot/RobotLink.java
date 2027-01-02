@@ -70,7 +70,7 @@ final class RobotLink {
   boolean moving(){return l!=0||r!=0;}
  }
  RobotLink(UI ui,boolean initiallyLocked){this.ui=ui;localLocked=initiallyLocked;if(initiallyLocked)stopReason="Local STOP still latched. Inspect robot." ;try{speaker=new ToneGenerator(AudioManager.STREAM_MUSIC,65);}catch(RuntimeException ignored){}io.scheduleAtFixedRate(this::loopSafe,0,100,TimeUnit.MILLISECONDS);}
- synchronized void newSession(boolean persistent){localizationProbe=null;lastProbeSent=-1;navSpeedBase=null;navOverspeed=false;pose=null;depth=null;persistentRequested=persistent;landmarkState=persistent?"landmark-waiting":"temporary";session=UUID.randomUUID().toString();pose=null;depth=null;trackingState="waiting";depthState="waiting";floorSource="waiting";depthPoints=depthFloorPoints=0;lastDepthSent=-1;depthSupported=false;recover("New AR session; reconnecting safely.");}
+ synchronized void newSession(boolean persistent){localizationProbe=null;lastProbeSent=-1;navSpeedBase=null;navOverspeed=false;pose=null;depth=null;persistentRequested=persistent;landmarkState=persistent?"local-waiting":"temporary";session=UUID.randomUUID().toString();pose=null;depth=null;trackingState="waiting";depthState="waiting";floorSource="waiting";depthPoints=depthFloorPoints=0;lastDepthSent=-1;depthSupported=false;recover("New AR session; reconnecting safely.");}
  void setActive(boolean v){active=v;if(!v)recover("Phone paused — stopped.");}
  void setPose(PoseSample p){
   PoseSample base=navSpeedBase;
@@ -219,7 +219,7 @@ final class RobotLink {
     PoseSample a=pose;
     boolean sonarLive=parts.contains("s")&&sonarAt>0&&t-sonarAt<=550&&Double.isFinite(sonar);
     boolean frontBlocked=c.l+c.r>0&&(!sonarLive||sonar<=c.frontStop);
-    boolean teachBlocked=c.status.equals("record")&&(!sonarLive||a==null||t-a.time>700||(persistentRequested&&!"landmark-locked".equals(landmarkState)));
+    boolean teachBlocked=c.status.equals("record")&&(!sonarLive||a==null||t-a.time>700||(persistentRequested&&!"local-tracking".equals(landmarkState)));
     if(frontBlocked||teachBlocked)directHold=true;
     if(directHold)safe=false;
    }
@@ -229,10 +229,10 @@ final class RobotLink {
    boolean floor=parts.contains("v")&&t-voltageAt<=1500&&voltage>low+.15&&a!=null&&t-a.time<=700;
    if(c.mode.equals("rc"))floor=floor&&parts.contains("b"); // supervised RC only; sonar keeps reporting, but is advisory
    else floor=floor&&parts.contains("s")&&t-sonarAt<=550&&sonar>=45;
-   if(c.mode.equals("straight-test"))floor=floor&&persistentRequested&&"landmark-locked".equals(landmarkState)&&parts.contains("b")&&(parts.contains("wf")||parts.contains("wb"))&&rpmAt>0&&t-rpmAt<=700&&Double.isFinite(rpmL)&&Double.isFinite(rpmR)&&sonar>=100&&c.l>=0&&c.r>=0&&Math.abs(c.l-c.r)<.001;
-   if(c.mode.equals("explore"))floor=floor&&d!=null&&t-d.time<=1600&&persistentRequested&&"landmark-locked".equals(landmarkState)&&sonar>=100&&parts.contains("b")&&(parts.contains("wf")||parts.contains("wb"))&&rpmAt>0&&t-rpmAt<=700&&Double.isFinite(rpmL)&&Double.isFinite(rpmR);
-   if(c.mode.equals("map-nav"))floor=floor&&d!=null&&t-d.time<=1600&&persistentRequested&&"landmark-locked".equals(landmarkState)&&!navOverspeed&&parts.contains("b")&&(parts.contains("wf")||parts.contains("wb"))&&rpmAt>0&&t-rpmAt<=700&&Double.isFinite(rpmL)&&Double.isFinite(rpmR);
-   if(c.mode.equals("auto"))floor=floor&&d!=null&&t-d.time<=1600&&(!persistentRequested||"landmark-locked".equals(landmarkState));
+   if(c.mode.equals("straight-test"))floor=floor&&persistentRequested&&"local-tracking".equals(landmarkState)&&parts.contains("b")&&(parts.contains("wf")||parts.contains("wb"))&&rpmAt>0&&t-rpmAt<=700&&Double.isFinite(rpmL)&&Double.isFinite(rpmR)&&sonar>=100&&c.l>=0&&c.r>=0&&Math.abs(c.l-c.r)<.001;
+   if(c.mode.equals("explore"))floor=floor&&d!=null&&t-d.time<=1600&&persistentRequested&&"local-tracking".equals(landmarkState)&&sonar>=100&&parts.contains("b")&&(parts.contains("wf")||parts.contains("wb"))&&rpmAt>0&&t-rpmAt<=700&&Double.isFinite(rpmL)&&Double.isFinite(rpmR);
+   if(c.mode.equals("map-nav"))floor=floor&&d!=null&&t-d.time<=1600&&persistentRequested&&"local-tracking".equals(landmarkState)&&!navOverspeed&&parts.contains("b")&&(parts.contains("wf")||parts.contains("wb"))&&rpmAt>0&&t-rpmAt<=700&&Double.isFinite(rpmL)&&Double.isFinite(rpmR);
+   if(c.mode.equals("auto"))floor=floor&&d!=null&&t-d.time<=1600&&(!persistentRequested||"local-tracking".equals(landmarkState));
    if(!floor){recover("Local sensor interlock stopped motion.");safe=false;}
    else if(c.mode.equals("map-nav")){
     // Valid close sonar is a motion hold, not a Wi-Fi reconnect. The Mac
@@ -262,7 +262,7 @@ final class RobotLink {
    long sampleSonarAt=sonarAt,sampleVoltageAt=voltageAt,sampleRpmAt=rpmAt;double sampleSonar=sonar,sampleVoltage=voltage;long sampleNow=now();JSONObject j=new JSONObject();j.put("type","telemetry").put("phoneModel",android.os.Build.MODEL).put("session",session).put("seq",++telemetrySeq).put("usb",port!=null).put("enabled",enabled).put("board",board).put("parts",new JSONArray(parts)).put("bumper",bumper).put("sonarAge",sampleNow-sampleSonarAt).put("sonarSample",sonarSeq).put("voltageAge",sampleNow-sampleVoltageAt).put("low",low);
    if(Double.isFinite(sampleSonar))j.put("sonar",sampleSonar);if(Double.isFinite(sampleVoltage))j.put("voltage",sampleVoltage);
    if(Double.isFinite(rpmL)&&Double.isFinite(rpmR))j.put("rpm",new JSONArray().put(rpmL).put(rpmR)).put("rpmAge",sampleNow-sampleRpmAt).put("rpmCaptureMs",sampleRpmAt);
-   PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("floorSource",floorSource).put("trackingState",trackingState).put("persistentRequested",persistentRequested).put("landmarkState",landmarkState).put("mapFrame",persistentRequested&&"landmark-locked".equals(landmarkState)?HomeLandmark.FRAME:"").put("usbDescription",usbDescription).put("depthPoints",depthPoints).put("depthFloorPoints",depthFloorPoints).put("stopReason",stopReason).put("autoReconnectSupported",true).put("localStop",localLocked).put("directManualSupported",true).put("rcManualSupported",true).put("rcPower80Supported",true).put("straightTestSupported",true).put("exploreSupported",true).put("mapNavigationSupported",true).put("directHold",directHold).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
+   PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("floorSource",floorSource).put("trackingState",trackingState).put("persistentRequested",persistentRequested).put("landmarkState",landmarkState).put("mapFrame",persistentRequested&&"local-tracking".equals(landmarkState)?"mg-home-local-v1":"").put("usbDescription",usbDescription).put("depthPoints",depthPoints).put("depthFloorPoints",depthFloorPoints).put("stopReason",stopReason).put("autoReconnectSupported",true).put("localStop",localLocked).put("directManualSupported",true).put("rcManualSupported",true).put("rcPower80Supported",true).put("straightTestSupported",true).put("exploreSupported",true).put("mapNavigationSupported",true).put("markerlessSupported",true).put("directHold",directHold).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
    if(p!=null)j.put("pose",new JSONObject().put("x",p.x).put("z",p.z).put("yaw",p.yaw)).put("poseAge",Math.max(0,sampleNow-p.time)).put("poseCaptureMs",p.time);
    DepthSample d=depth;boolean sendDepth=d!=null&&d.id!=lastDepthSent&&sampleNow-d.time>=0&&sampleNow-d.time<1600;if(sendDepth){j.put("depthId",d.id).put("depthAge",sampleNow-d.time).put("points",d.points);}
    LocalizationProbe probe=localizationProbe;boolean sendProbe=probe!=null&&probe.id!=lastProbeSent&&sampleNow-probe.time>=0&&sampleNow-probe.time<1200&&floorRecoveryStationary();
