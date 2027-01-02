@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {RobotEngine} from '../engine.mjs';
 const id='a'.repeat(32),other='b'.repeat(32),session='1'.repeat(32),all={physical:true,lifted:true,direction:true,stop:true,loss:true,sonar:true,clear:true};
 function fixture(){
- let clock=0,seq=0,pose={x:0,z:0,yaw:0},sonar=25,voltage=12,voltageAge=0,sonarAge=0,enabled=true,usb=true,bumper=false,tracking=true,depth=true,rcManualSupported=false,directManualSupported=true,rcPower80Supported=true,anchoredPoseSupported=true,captureTime=null,rpm=[0,0],sid=session;
+ let clock=0,seq=0,pose={x:0,z:0,yaw:0},sonar=25,voltage=12,voltageAge=0,sonarAge=0,enabled=true,usb=true,bumper=false,tracking=true,depth=true,rcManualSupported=false,directManualSupported=true,rcPower80Supported=true,anchoredPoseSupported=true,captureTime=null,rpm=[0,0],directHold=false,sid=session;
  const sent=[],e=new RobotEngine({now:()=>clock,send:c=>sent.push(c)});e.claim(id);e.newPhone();
- const report=(points=Array.from({length:24},(_,i)=>[5+i*.15,5,'floor']))=>e.report({seq:++seq,session:sid,enabled,usb,board:'RTR_520',parts:['s','v','b','lf','lb','ls','i','wf','wb'],sonar,sonarSample:seq,sonarAge,voltage,voltageAge,low:9,rpm,rpmAge:0,bumper,tracking,pose,poseAge:0,depthSupported:depth,depthId:seq,depthAge:0,points,phoneBattery:80,directManualSupported,rcManualSupported,rcPower80Supported,anchoredPoseSupported,poseCaptureMs:captureTime??clock});
+ const report=(points=Array.from({length:24},(_,i)=>[5+i*.15,5,'floor']))=>e.report({seq:++seq,session:sid,enabled,usb,board:'RTR_520',parts:['s','v','b','lf','lb','ls','i','wf','wb'],sonar,sonarSample:seq,sonarAge,voltage,voltageAge,low:9,rpm,rpmAge:0,bumper,tracking,pose,poseAge:0,depthSupported:depth,depthId:seq,depthAge:0,points,phoneBattery:80,directManualSupported,rcManualSupported,rcPower80Supported,anchoredPoseSupported,directHold,poseCaptureMs:captureTime??clock});
  const step=(ms,updates=true,heart=true)=>{for(let i=0;i<ms;i+=50){clock+=Math.min(50,ms-i);if(updates)report();if(heart){try{e.heartbeat(id);}catch{}}e.tick();}};
- const set=v=>{if(v.pose)pose=v.pose;if(v.sonar!==undefined)sonar=v.sonar;if(v.voltage!==undefined)voltage=v.voltage;if(v.voltageAge!==undefined)voltageAge=v.voltageAge;if(v.sonarAge!==undefined)sonarAge=v.sonarAge;if(v.enabled!==undefined)enabled=v.enabled;if(v.usb!==undefined)usb=v.usb;if(v.bumper!==undefined)bumper=v.bumper;if(v.tracking!==undefined)tracking=v.tracking;if(v.depth!==undefined)depth=v.depth;if(v.directManualSupported!==undefined)directManualSupported=v.directManualSupported;if(v.rcManualSupported!==undefined)rcManualSupported=v.rcManualSupported;if(v.rcPower80Supported!==undefined)rcPower80Supported=v.rcPower80Supported;if(v.anchoredPoseSupported!==undefined)anchoredPoseSupported=v.anchoredPoseSupported;if(v.captureTime!==undefined)captureTime=v.captureTime;if(v.rpm!==undefined)rpm=v.rpm;if(v.session)sid=v.session;report();};
+ const set=v=>{if(v.pose)pose=v.pose;if(v.sonar!==undefined)sonar=v.sonar;if(v.voltage!==undefined)voltage=v.voltage;if(v.voltageAge!==undefined)voltageAge=v.voltageAge;if(v.sonarAge!==undefined)sonarAge=v.sonarAge;if(v.enabled!==undefined)enabled=v.enabled;if(v.usb!==undefined)usb=v.usb;if(v.bumper!==undefined)bumper=v.bumper;if(v.tracking!==undefined)tracking=v.tracking;if(v.depth!==undefined)depth=v.depth;if(v.directManualSupported!==undefined)directManualSupported=v.directManualSupported;if(v.rcManualSupported!==undefined)rcManualSupported=v.rcManualSupported;if(v.rcPower80Supported!==undefined)rcPower80Supported=v.rcPower80Supported;if(v.anchoredPoseSupported!==undefined)anchoredPoseSupported=v.anchoredPoseSupported;if(v.captureTime!==undefined)captureTime=v.captureTime;if(v.rpm!==undefined)rpm=v.rpm;if(v.directHold!==undefined)directHold=v.directHold;if(v.session)sid=v.session;report();};
  report();step(100);set({sonar:150});step(100);return{e,sent,step,set,report};
 }
 test('arm floor accepts verified sonar, fresh hardware and physical checks',()=>{const f=fixture();assert.equal(f.e.sonarVerified,true);assert.throws(()=>f.e.arm(id,'floor',{}));f.e.arm(id,'floor',all);assert.equal(f.e.armed,true);});
@@ -174,7 +174,7 @@ test('Direct RC is independent of tracking and honors direction-specific sonar p
  f.set({sonar:100});assert.equal(e.armed,true);assert.match(e.status,/Front sonar/);assert.equal(f.sent.at(-1).l,0);
  e.manual(id,-.8,.8,2);assert.ok(e.cmd.r>0);e.release(id,3);
  f.set({sonar:null});e.manual(id,-.8,-.8,4);assert.ok(e.cmd.l<0);e.release(id,5);
- assert.throws(()=>e.manual(id,.8,.8,6),/Front sonar unavailable/);assert.equal(e.armed,false);
+ assert.throws(()=>e.manual(id,.8,.8,6),/Front sonar unavailable/);assert.equal(e.armed,true);assert.deepEqual(e.cmd,{l:0,r:0});
 });
 test('Direct RC requires matched Android, battery, USB and supervision',()=>{
  for(const blocker of [{directManualSupported:false},{rcPower80Supported:false},{voltage:8.9},{bumper:true},{usb:false}]){
@@ -182,7 +182,7 @@ test('Direct RC requires matched Android, battery, USB and supervision',()=>{
  }
 });
 test('Direct RC stops on bumper, USB, battery, phone control, capability or link/lease loss',()=>{
- for(const blocker of [{bumper:true},{usb:false},{voltage:8.9},{enabled:false},{directManualSupported:false},{rcPower80Supported:false},{sonarAge:1000}]){
+ for(const blocker of [{bumper:true},{usb:false},{voltage:8.9},{enabled:false},{directManualSupported:false},{rcPower80Supported:false}]){
   const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);f.set(blocker);f.step(100);assert.equal(e.armed,false);assert.equal(e.rcManual,false);assert.equal(e.cmd.l,0);assert.throws(()=>e.manual(id,.8,.8,2));
  }
  for(const [updates,heart] of [[false,true],[true,false]]){const f=fixture();f.e.startDrive(id,rcChecks,'rc');f.e.manual(id,.8,.8,1);f.step(1200,updates,heart);assert.equal(f.e.armed,false);}
@@ -248,10 +248,10 @@ test('map plan is rejected if depth is lost, a mapped obstacle appears, or the r
   assert.throws(()=>e.saveMapRoute(id));assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.equal(e.routeVersions.length,0);
  }
 });
-test('RC recording pauses on lost tracking, stale sonar, bumper or USB and never resumes by itself',()=>{
+test('RC25 recording holds on transient sensors but hard faults disarm and never resume motion',()=>{
  for(const blocker of [{tracking:false},{sonarAge:999},{bumper:true},{usb:false}]){
   const f=fixture(),e=f.e;e.sonarVerified=false;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');e.manual(id,.8,.8,1);
-  f.step(100);f.set(blocker);assert.equal(e.armed,false);assert.equal(e.locked,true);assert.equal(e.cmd.l,0);assert.ok(e.pausedRecord);assert.equal(e.record,null);
+  f.step(100);f.set(blocker);const recoverable=blocker.tracking===false||!!blocker.sonarAge;assert.equal(e.armed,recoverable);assert.equal(e.locked,!recoverable);assert.equal(e.cmd.l,0);assert.ok(e.pausedRecord);assert.equal(e.record,null);
   assert.throws(()=>e.resumeRecord(id));
  }
 });
@@ -371,7 +371,7 @@ test('RC19 last-known pose is display-only and resume is gated by recovered posi
  f.step(200);f.set({pose:{x:.15,z:0,yaw:0}});
  f.set({tracking:false});assert.equal(e.state().pose,null);assert.deepEqual(e.state().lastKnownPose,{x:.15,z:0,yaw:0});
  assert.equal(e.state().depthFresh,false);assert.equal(e.state().resumeReady,false);assert.ok(e.pausedRecord);
- e.startDrive(id,rcChecks,'rc');f.step(500);f.set({pose:{x:.5,z:0,yaw:0},tracking:true});assert.equal(e.state().resumeReady,false);
+ assert.equal(e.armed,true);f.step(500);f.set({pose:{x:.5,z:0,yaw:0},tracking:true});assert.equal(e.state().resumeReady,false);
  assert.throws(()=>e.resumeRecord(id),/paused position/);
  f.step(500);f.set({pose:{x:.15,z:0,yaw:0}});f.step(500);assert.equal(e.mode,'recording');assert.equal(e.pausedRecord,null);assert.deepEqual(e.cmd,{l:0,r:0});
 });
@@ -392,11 +392,10 @@ test('RC22 routine close sonar stops motor output but keeps the same route open,
  for(let i=1;i<=5;i++){f.step(250);f.set({pose:{x:.15+i*.15,z:.15,yaw:.3}});}
  e.release(id,7);assert.equal(e.record,draft);e.save(id);assert.equal(e.selectedVersion,1);assert.ok(e.routes.kitchen.points.some(p=>p.z===.15));
 });
-test('RC22 stale sonar retains V1 and explicit Start driving resumes capture when stationary, without sending a motor command',()=>{
+test('RC25 stale sonar retains V1 and resumes capture without rearming or motion',()=>{
  const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');f.step(300);f.set({pose:{x:.15,z:0,yaw:0}});f.step(500);
- const points=e.record.points;e.manual(id,.8,.8,1);f.set({sonarAge:999});assert.equal(e.armed,false);assert.equal(e.pausedRecord.points,points);assert.equal(e.pausedRecord.autoContinue,true);
- f.set({sonarAge:0});f.step(500);assert.equal(e.armed,false);assert.equal(e.record,null);const before=f.sent.length;
- e.startDrive(id,rcChecks,'rc');f.step(500);assert.equal(e.mode,'recording');assert.equal(e.record.points,points);assert.equal(e.record.version,1);assert.ok(f.sent.slice(before).every(c=>c.l===0&&c.r===0));
+ const points=e.record.points;e.manual(id,.8,.8,1);f.set({sonarAge:999});assert.equal(e.armed,true);assert.equal(e.pausedRecord.points,points);assert.equal(e.pausedRecord.autoContinue,true);const before=f.sent.length;
+ f.set({sonarAge:0});f.step(500);assert.equal(e.armed,true);assert.equal(e.mode,'recording');assert.equal(e.record.points,points);assert.equal(e.record.version,1);assert.ok(f.sent.slice(before).every(c=>c.l===0&&c.r===0));
 });
 test('RC22 protected floor obstacle holds a draft, never rearms automatically, and reuses V1 after deliberate restart',()=>{
  const f=fixture(),e=f.e;e.startDrive(id,{...all,clearArea:true});e.begin(id,'kitchen');f.step(300);f.set({pose:{x:.15,z:0,yaw:0}});f.step(500);e.manual(id,.65,.65,1);
@@ -406,11 +405,16 @@ test('RC22 protected floor obstacle holds a draft, never rearms automatically, a
 test('RC24 saves only verified paused points without claiming current position',()=>{
  const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');
  for(let i=1;i<=6;i++){f.step(300);f.set({pose:{x:i*.15,z:0,yaw:0}});}f.step(500);
- const points=e.record.points.map(p=>({...p}));f.set({sonarAge:999});assert.equal(e.armed,false);assert.equal(e.state().pausedSaveReady,true);
+ const points=e.record.points.map(p=>({...p}));f.set({sonarAge:999});assert.equal(e.armed,true);assert.equal(e.state().pausedSaveReady,true);
  f.set({tracking:false});assert.equal(e.state().pausedSaveReady,false);assert.throws(()=>e.save(id));
  f.set({tracking:true,pose:{x:1.2,z:0,yaw:0}});f.step(500);assert.equal(e.state().pausedSaveReady,true);e.save(id);assert.deepEqual(e.routes.kitchen.points,points);assert.equal(e.location,'unknown');assert.equal(e.armed,false);assert.equal(e.pausedRecord,null);
 });
 test('RC22 explicit STOP while a sensor draft is held cancels automatic continuation',()=>{
  const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.begin(id,'kitchen');f.step(300);f.set({sonarAge:999});assert.equal(e.pausedRecord.autoContinue,true);
  e.stop();assert.equal(e.pausedRecord.autoContinue,false);f.set({sonarAge:0});f.step(500);e.startDrive(id,rcChecks,'rc');f.step(500);assert.equal(e.mode,'idle');assert.ok(e.pausedRecord);assert.deepEqual(e.cmd,{l:0,r:0});
+});
+
+test('RC25 phone-local obstacle hold keeps session armed and requires a new input',()=>{
+ const f=fixture(),e=f.e;e.startDrive(id,rcChecks,'rc');e.manual(id,.8,.8,1);f.set({directHold:true});assert.equal(e.armed,true);assert.deepEqual(e.cmd,{l:0,r:0});
+ f.set({directHold:false});f.step(300);assert.deepEqual(e.cmd,{l:0,r:0});assert.throws(()=>e.manual(id,.8,.8,2),/release/i);e.release(id,3);e.manual(id,.8,.8,4);assert.ok(e.cmd.l>0);
 });

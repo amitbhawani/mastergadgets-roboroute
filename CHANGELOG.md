@@ -1,3 +1,10 @@
+## v2.0.0-rc.25 — Home-first continuous teaching
+
+- Capture actual Home starting pose before turning, with no overwrite of V1.
+- Keep RC connected and armed through ordinary sonar/tracking holds; zero motor output, retain draft, recover at verified endpoint. No automatic movement.
+- Match selected front clearance on phone and Mac; local sonar hold no longer reopens socket.
+- One RC confirmation dialog, preserve mapping, depth and RC24 straight proof. Real floor journey still pending.
+
 ## v2.0.0-rc.24 — one supervised journey proof
 - Separate ARCore visual-inertial pose from floor-depth state; invalidate clearance immediately on floor recheck or mismatch, retain authentic pose and unchanged marker frame.
 - Save validated paused waypoints even away from endpoint (no inferred gap or destination claim); archive the draft only after successful saved route write. Keep durable draft/route backup across upgrades.

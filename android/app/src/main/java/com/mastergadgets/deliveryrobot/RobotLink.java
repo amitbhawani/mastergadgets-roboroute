@@ -37,6 +37,7 @@ final class RobotLink {
  private volatile String depthState="waiting",trackingState="waiting";
  private volatile boolean persistentRequested=false;private volatile String landmarkState="temporary",usbDescription="USB: waiting for serial device"; private volatile int depthPoints=0,depthFloorPoints=0; private volatile int sceneLuma=-1; private volatile long sceneAt=0;
  private volatile Command command=Command.ZERO;
+ private volatile boolean directHold=false;
  private long lastAnnouncement=-1;
  private long telemetrySeq=0,lastDepthSent=-1,lastHeartbeat=0,lastProbe=0,lastUi=0,lastTone=-1;
  private int lastIndicator=99,lastFront=-1,lastBack=-1;private String lastStatus="";
@@ -54,9 +55,9 @@ final class RobotLink {
   DepthSample(long id,long time,JSONArray points){this.id=id;this.time=time;this.points=points;}
  }
  static final class Command{
-  final double l,r,front,back;final String mode,status;final int indicator;final long tone;
-  static final Command ZERO=new Command(0,0,"disarmed",0,0,0,"idle",0);
-  Command(double l,double r,String mode,int i,double f,double b,String s,long t){this.l=l;this.r=r;this.mode=mode;indicator=i;front=f;back=b;status=s;tone=t;}
+  final double l,r,front,back;final String mode,status;final int indicator,frontStop;final long tone;
+  static final Command ZERO=new Command(0,0,"disarmed",0,0,0,"idle",0,100);
+  Command(double l,double r,String mode,int i,double f,double b,String s,long t,int stopCm){this.l=l;this.r=r;this.mode=mode;indicator=i;front=f;back=b;status=s;tone=t;frontStop=stopCm;}
   boolean moving(){return l!=0||r!=0;}
  }
  RobotLink(UI ui,boolean initiallyLocked){this.ui=ui;localLocked=initiallyLocked;if(initiallyLocked)stopReason="Local STOP still latched. Inspect robot." ;try{speaker=new ToneGenerator(AudioManager.STREAM_MUSIC,65);}catch(RuntimeException ignored){}io.scheduleAtFixedRate(this::loopSafe,0,100,TimeUnit.MILLISECONDS);}
@@ -150,7 +151,9 @@ final class RobotLink {
    int i=j.getInt("indicator");if(i<-1||i>1)throw new JSONException("Indicator");
    String status=j.getString("status");if(!Arrays.asList("idle","stop","ready","record","mission","blocked").contains(status))throw new JSONException("Status");
    previewRequested=j.optBoolean("preview",true);
-   command=new Command(l,r,mode,i,bounded(j,"front",0,1),bounded(j,"back",0,1),status,j.getLong("tone"));lastSeq=n;rx=now();if(mode.equals("disarmed")&&l==0&&r==0)receivedDisarm=true;
+   int stopCm=j.optInt("frontStop",100);if(stopCm<45||stopCm>125)throw new JSONException("Front clearance");
+   if(l==0&&r==0)directHold=false;
+   command=new Command(l,r,mode,i,bounded(j,"front",0,1),bounded(j,"back",0,1),status,j.getLong("tone"),stopCm);lastSeq=n;rx=now();if(mode.equals("disarmed")&&l==0&&r==0)receivedDisarm=true;
    String announcement=j.optString("announcement","");long announcementSeq=j.optLong("announcementSeq",-1);
    if(active&&mode.equals("disarmed")&&l==0&&r==0&&announcementSeq>lastAnnouncement&&("home".equals(announcement)||"kitchen".equals(announcement))){lastAnnouncement=announcementSeq;ui.announce(announcement);}
   }catch(Exception e){stop("Invalid controller frame.");}
@@ -168,7 +171,7 @@ final class RobotLink {
  }
  synchronized void stop(String reason){localLocked=true;stopReason=reason;ui.persistLocalStop(true);halt(reason);}
  private synchronized void halt(String reason){
-  enabled=false;command=Command.ZERO;
+  enabled=false;command=Command.ZERO;directHold=false;
   if(!localLocked||stopReason.isEmpty())stopReason=reason;
   ui.status(stopReason);
   try{io.execute(()->{write("c0,0\n");wasMoving=false;});}catch(RejectedExecutionException ignored){}
@@ -191,8 +194,18 @@ final class RobotLink {
    if(!parts.contains("v")||t-voltageAt>1500||!(voltage>low+.15))problem="Low or stale battery reading.";
    else if(!parts.contains("b"))problem="Bumper feature unavailable.";
    else if(ui.battery()>=0&&ui.battery()<=5)problem="Phone battery low.";
-   else if(c.l+c.r>0&&(!parts.contains("s")||t-sonarAt>550||!(sonar>=45)))problem="Front sonar close or unavailable — stopped.";
    if(problem!=null){recover(problem);safe=false;}
+   else {
+    // A local obstacle or temporary recording sensor hold cuts motor output
+    // without dropping Wi-Fi or USB. A neutral command is required before
+    // accepting a new move, so no held motion silently resumes.
+    PoseSample a=pose;
+    boolean sonarLive=parts.contains("s")&&sonarAt>0&&t-sonarAt<=550&&Double.isFinite(sonar);
+    boolean frontBlocked=c.l+c.r>0&&(!sonarLive||sonar<=c.frontStop);
+    boolean teachBlocked=c.status.equals("record")&&(!sonarLive||a==null||t-a.time>700||(persistentRequested&&!"landmark-locked".equals(landmarkState)));
+    if(frontBlocked||teachBlocked)directHold=true;
+    if(directHold)safe=false;
+   }
   }
   if(safe&&c.moving()&&!c.mode.equals("bench")&&!c.mode.equals("direct")){
    PoseSample a=pose;DepthSample d=depth;
@@ -224,7 +237,7 @@ final class RobotLink {
    long sampleSonarAt=sonarAt,sampleVoltageAt=voltageAt,sampleRpmAt=rpmAt;double sampleSonar=sonar,sampleVoltage=voltage;long sampleNow=now();JSONObject j=new JSONObject();j.put("type","telemetry").put("session",session).put("seq",++telemetrySeq).put("usb",port!=null).put("enabled",enabled).put("board",board).put("parts",new JSONArray(parts)).put("bumper",bumper).put("sonarAge",sampleNow-sampleSonarAt).put("sonarSample",sonarSeq).put("voltageAge",sampleNow-sampleVoltageAt).put("low",low);
    if(Double.isFinite(sampleSonar))j.put("sonar",sampleSonar);if(Double.isFinite(sampleVoltage))j.put("voltage",sampleVoltage);
    if(Double.isFinite(rpmL)&&Double.isFinite(rpmR))j.put("rpm",new JSONArray().put(rpmL).put(rpmR)).put("rpmAge",sampleNow-sampleRpmAt).put("rpmCaptureMs",sampleRpmAt);
-   PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("trackingState",trackingState).put("persistentRequested",persistentRequested).put("landmarkState",landmarkState).put("mapFrame",persistentRequested&&"landmark-locked".equals(landmarkState)?HomeLandmark.FRAME:"").put("usbDescription",usbDescription).put("depthPoints",depthPoints).put("depthFloorPoints",depthFloorPoints).put("stopReason",stopReason).put("autoReconnectSupported",true).put("localStop",localLocked).put("directManualSupported",true).put("rcManualSupported",true).put("rcPower80Supported",true).put("straightTestSupported",true).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
+   PoseSample p=pose;j.put("tracking",p!=null&&sampleNow-p.time>=0&&sampleNow-p.time<700).put("depthSupported",depthSupported).put("depthState",depthState).put("trackingState",trackingState).put("persistentRequested",persistentRequested).put("landmarkState",landmarkState).put("mapFrame",persistentRequested&&"landmark-locked".equals(landmarkState)?HomeLandmark.FRAME:"").put("usbDescription",usbDescription).put("depthPoints",depthPoints).put("depthFloorPoints",depthFloorPoints).put("stopReason",stopReason).put("autoReconnectSupported",true).put("localStop",localLocked).put("directManualSupported",true).put("rcManualSupported",true).put("rcPower80Supported",true).put("straightTestSupported",true).put("directHold",directHold).put("anchoredPoseSupported",true).put("previewControl",true).put("previewEnabled",previewRequested);if(sceneLuma>=0&&sampleNow-sceneAt<2000)j.put("sceneLuma",sceneLuma);
    if(p!=null)j.put("pose",new JSONObject().put("x",p.x).put("z",p.z).put("yaw",p.yaw)).put("poseAge",Math.max(0,sampleNow-p.time)).put("poseCaptureMs",p.time);
    DepthSample d=depth;boolean sendDepth=d!=null&&d.id!=lastDepthSent&&sampleNow-d.time>=0&&sampleNow-d.time<1600;if(sendDepth){j.put("depthId",d.id).put("depthAge",sampleNow-d.time).put("points",d.points);}
    int b=ui.battery();if(b>=0&&b<=100)j.put("phoneBattery",b);

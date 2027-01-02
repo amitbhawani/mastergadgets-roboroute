@@ -1,1 +1,1 @@
-RC24 local validation: Node test suite and simulated end-to-end V1 restore, teach, save, restart and straight proof. Hardware test pending. Android assembly and signing verification run in GitHub Actions.
+RC25 local validation: 111 Node tests including RC24 V1 restore/save/straight proof; Home seed + 180-degree turn; ordinary sonar hold, sensor pause/recovery, local hold without re-arming, hard faults disarm; exact saved V1 survives restart. Physical hardware acceptance pending. Android signing and assembly checked in GitHub Actions.

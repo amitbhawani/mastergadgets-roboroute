@@ -107,3 +107,17 @@ function teachProof(t){const store=proofFixture(t),a=proofRobot(store);a.station
 test('RC24 V1 restore, teach without floor depth, save, restart, supervised straight test and measured stop',t=>{const {e,report,sent,store}=teachProof(t);assert.throws(()=>e.dispatchMission(id,'kitchen',proofChecks,1),/depth|locked|sonar/);assert.throws(()=>e.startStraightTest(id,'kitchen',{...proofChecks,straight:false}));e.startStraightTest(id,'kitchen',proofChecks);for(let i=0;i<10;i++)report();assert.ok(sent.some(c=>c.mode==='straight-test'&&c.l>0&&c.r===c.l));for(let i=1;i<=34&&e.run;i++)report({pose:{x:i*.025,z:0,yaw:0},rpm:[250,250]});assert.equal(e.armed,false);assert.equal(e.location,'kitchen');assert.match(e.status,/Destination reached/);assert.deepEqual(e.cmd,{l:0,r:0});assert.equal(store.loadPersistent(HOME_FRAME,B,0).versions[0].practice.kitchen.arrivals,1);});
 for(const [name,fault] of [['sonar',{sonar:95}],['bumper',{bumper:true}],['tracking',{tracking:false}],['encoder',{rpmAge:900}],['encoder-direction',{rpm:[100,-100]}],['lateral-error',{pose:{x:.05,z:.15,yaw:0}}],['USB',{usb:false}],['battery',{voltage:8}]])test('RC24 supervised proof stops on '+name,t=>{const {e,report}=teachProof(t);e.startStraightTest(id,'kitchen',proofChecks);report();report(fault);assert.equal(e.armed,false);assert.equal(e.cmd.l,0);assert.equal(e.cmd.r,0);assert.doesNotMatch(e.status,/Destination reached/);});
 test('RC24 known obstacles block the straight proof even when no current depth',t=>{const {e}=teachProof(t);e.grid.add(.4,0,'obstacle',0);assert.throws(()=>e.startStraightTest(id,'kitchen',proofChecks),/obstacle/);assert.equal(e.armed,false);});
+
+test('RC25 Home confirmation captures actual robot location, preserves V1, and records 180-degree turn through obstacle hold',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mg-home-start-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const store=new RouteStore(path.join(dir,'routes.json'));
+ const a=proofRobot(store);a.stationary();a.e.confirmMap(id,true);assert.equal(a.e.pausedRecord.version,1);assert.deepEqual(a.e.pausedRecord.points,[points[0]]);assert.deepEqual(store.loadDraft(B).points,[points[0]]);
+ a.e.startDrive(id,proofChecks,'rc');a.stationary();assert.equal(a.e.mode,'recording');assert.equal(a.e.record.version,1);
+ for(let i=1;i<=10;i++)a.report({pose:{x:0,z:0,yaw:i*Math.PI/10}},300);
+ a.report({sonar:35});assert.equal(a.e.armed,true);assert.equal(a.e.mode,'recording');
+ for(let i=1;i<=8;i++)a.report({pose:{x:-i*.1,z:0,yaw:Math.PI}},300);a.stationary();a.e.save(id);
+ assert.deepEqual(a.e.routes.kitchen.points[0],points[0]);assert.ok(a.e.routes.kitchen.points.some(p=>Math.abs(p.yaw-Math.PI)<.02));assert.equal(a.e.routes.kitchen.points.at(-1).x,-.8);
+ a.e.stop();const b=proofRobot(store,A);b.stationary();b.e.confirmMap(id,true);assert.equal(b.e.pausedRecord,null);assert.deepEqual(b.e.routes.kitchen.points,a.e.routes.kitchen.points);
+});
+test('RC25 Home confirmation resumes an existing endpoint draft without overwriting it',t=>{
+ const store=proofFixture(t),a=proofRobot(store);a.stationary();const original=structuredClone(a.e.pausedRecord.points);a.e.confirmMap(id,true);assert.equal(a.e.pausedRecord.autoContinue,true);assert.deepEqual(store.loadDraft(B).points,original);a.e.startDrive(id,proofChecks,'rc');a.stationary();assert.equal(a.e.record.version,1);assert.deepEqual(a.e.record.points,original);
+});
