@@ -4,8 +4,14 @@
 <header><span>MASTER GADGETS &nbsp; / &nbsp; ROBOROUTE</span><button id="stop" disabled>■ STOP</button></header>
 <form id="login"><h1>Connect iPad</h1><label for="pin">Enter the iPad code from Mac Terminal</label><input id="pin" inputmode="numeric" autocomplete="off" maxlength="3" required><button>Connect</button></form>
 <div id="message" role="status"></div>
-<section hidden id="remote"><div class="pad" aria-label="Drive controls">
+<section hidden id="remote">
+<div class="view">
+ <div class="camtop"><span id="cameraState">Camera waiting</span><button type="button" id="toggle" aria-pressed="true">Hide camera</button></div>
+ <div class="video"><img alt="Front camera on the robot" id="camera" hidden><span id="placeholder">Waiting for permission from Mac</span></div>
+ <div class="readout"><span id="range">Front —</span><span id="travel">This pass —</span></div>
+</div>
+<div class="pad" aria-label="Drive controls">
 <button data-dir="ul" aria-label="Forward left">↖</button><button data-dir="up" aria-label="Forward">↑</button><button data-dir="ur" aria-label="Forward right">↗</button>
-<button data-dir="left" aria-label="Turn left">←</button><button id="halt" aria-label="Stop session">■</button><button data-dir="right" aria-label="Turn right">→</button>
+<button data-dir="left" aria-label="Turn left">←</button><button id="halt" aria-label="Pause movement">Pause</button><button data-dir="right" aria-label="Turn right">→</button>
 <button data-dir="dl" aria-label="Reverse left">↙</button><button data-dir="down" aria-label="Reverse">↓</button><button data-dir="dr" aria-label="Reverse right">↘</button></div>
-<footer>Hold one arrow to drive. Lift to stop. Check behind before reversing.<br>Adult beside the power switch at all times.</footer></section></main></body></html>
+<footer>Hold an arrow to move. Lift to stop. The camera updates about twice a second. Watch the robot.<br>Adult beside the power switch at all times.</footer></section></main></body></html>

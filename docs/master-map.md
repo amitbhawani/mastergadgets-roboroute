@@ -1,4 +1,4 @@
-# Master Gadgets RoboRoute · Master Map 1.5.2
+# Master Gadgets RoboRoute · Master Map 1.5.3
 
 Keep the OnePlus Mapper 1.5 app and its settings. This is a full Mac package.
 Park, release the arrows, click Finish drive and close the old server with
@@ -15,7 +15,14 @@ wait for phone tracking, stopped wheels, healthy hardware and more than 1 m
 of front clearance. An adult on the Mac clicks Enable iPad and verifies
 the conditions. This hands over manual steering only. Use one arrow at a
 time. Diagonals steer while moving. Stop iPad or STOP ends the session.
-A lost connection or tracking ends control and requires a new adult start.
+The centre Pause button stops motion while keeping control. Release and
+press an arrow again to move. Brief tracking gaps stop motion immediately.
+A fresh press is required after tracking returns. A sustained tracking loss,
+a connection timeout, switching away from Safari, or a safety stop requires
+a fresh adult start from the Mac. There is no periodic approval timer.
+The enabled iPad gets a front camera preview even if the Mac preview is off.
+Use Hide camera to save bandwidth. Expect about two frames per second.
+Stale images disappear. Always watch the robot directly.
 This is a prototype, not a toy. An adult must first check braking, release,
 STOP and link loss, stay at the physical switch and keep people clear.
 Maximum command 80%. A 1 m front stop cannot protect the rear or sides.

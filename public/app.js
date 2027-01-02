@@ -105,8 +105,12 @@ function renderMaster(q,located,ready){
    else if(range<=cut)hint='Forward paused. Sonar reads '+Math.round(range)+' cm within the '+cut+' cm stop distance. Release the arrows.';
    else if(s.rcFrontBlocked||s.phone.directHold)hint='Release all arrows. Check the path before pressing again.';
    else if(!s.locked&&!s.speedGovernor)hint=s.rcManual?(pending.length?'Drive back past familiar furniture to connect saved passes automatically.':'Hold ↑ to drive. Add ← or → to steer. Release to stop.'):'Drive & map saves each pass and checks for overlap automatically.';
-   if(s.tablet?.active)hint='iPad driving · Mac STOP remains available. Stay beside the power switch.';
+   if(s.tablet?.active){
+    if(s.tablet.waiting)hint='iPad paused. Release the arrow and wait for tracking.';
+    else if(range>cut&&!s.rcFrontBlocked&&!s.phone.directHold)hint='iPad has control · Stay beside the switch. STOP ends the session.';
+   }
    else if(s.tablet?.present&&!s.armed)hint=s.owner&&!own()?'Release the other controller.':!q.canStart?'iPad connected. Wait for stationary tracking.':!(range>100)?'iPad connected. Wait for live sonar above 100 cm.':'iPad connected. An adult can now select Enable iPad.';
+   if(s.tablet?.reason&&!s.armed&&s.tablet.present)hint=s.tablet.reason+' '+hint;
    if(hint)$('nextStep').textContent=hint;
   }
  }
@@ -141,7 +145,7 @@ function drawHistory(ctx,k,tx,tz,line){
 $('padStart').onclick=async()=>{
  if(s?.tablet?.active){cancel(false);await action('stop');await poll();return;}
  if(!s?.tablet?.present||s.armed||held.size)return;
- if(!await ask('Enable supervised iPad drive','An adult must stay at the physical power switch. Verify a clear level area away from people, pets and edges, an unloaded robot, direction, braking, release, STOP and link-loss stopping. Up to 80% command. Front stop 1 m. No rear protection.','Enable iPad'))return;
+ if(!await ask('Enable supervised iPad drive','The iPad will receive the robot camera preview. An adult must stay at the physical power switch. Verify a clear level area away from people, pets and edges, an unloaded robot, direction, braking, release, STOP and link-loss stopping. Up to 80% command. Front stop 1 m. No rear protection.','Enable iPad'))return;
  await action('start-tablet',{checks:{physical:true,clearArea:true,direction:true,stop:true,loss:true}});await poll();
 };
 function renderAtlas(q,located,canSelect,ready,frontWarning){

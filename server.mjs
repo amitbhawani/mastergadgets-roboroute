@@ -79,6 +79,17 @@ const server=http.createServer(async(req,res)=>{
    if(!tablet.session||!String(req.headers.cookie||'').split(/;\s*/).includes('mg_tablet='+tablet.session)){send(res,401,{error:'Enter the iPad code.'});return;}
    const v=await read(req);
    if(!String(req.headers.cookie||'').split(/;\s*/).includes('mg_tablet='+tablet.session)){send(res,401,{error:'Session expired.'});return;}
+   if(v.action==='frame'){
+    // Camera requests cannot extend a controller lease or read a prior run.
+    tablet.check();
+    if(!tablet.cameraAllowed(v.tab)){send(res,403,{error:'No active iPad preview.'});return;}
+    const age=Date.now()-frameAt;
+    if(!frame||age<0||age>1000||performance.now()-age<=tablet.startedAt||v.seen===frameSeq){
+     res.writeHead(204,{'Cache-Control':'no-store'});res.end();return;
+    }
+    res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Frame-Seq':String(frameSeq),'X-Frame-Age':String(age),'X-Content-Type-Options':'nosniff'});
+    res.end(frame);return;
+   }
    send(res,200,tablet.receive(v));return;
   }
   const padLogin=!!tablet&&u.pathname==='/api/tablet-login';
@@ -94,7 +105,7 @@ const server=http.createServer(async(req,res)=>{
    if(!master.data||master.data.room!==book.active){send(res,200,{});return;}
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(master.data.json);return;
   }
-  if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);if(master&&master.data?.room===book.active)state.masterRev=master.serial;if(tablet&&local(req))state.tablet={present:tablet.present,active:tablet.active};
+  if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);if(master&&master.data?.room===book.active)state.masterRev=master.serial;if(tablet&&local(req))state.tablet={present:tablet.present,active:tablet.active,waiting:tablet.pausedAt!==null,reason:tablet.reason};
   if(state.scan&&trace)state.scan.log=trace.failed?'failed':trace.closed?'full':'recording';send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
   if(req.method==='GET'&&u.pathname==='/api/atlas'&&engine.atlas){send(res,200,{room:book.active,...engine.atlas.view()});return;}
   if(req.method==='GET'&&u.pathname==='/api/survey'&&book){send(res,200,{room:book.active,...engine.layer.view()});return;}
@@ -116,7 +127,7 @@ wss.on('connection',ws=>{
  let alive=true;ws.on('pong',()=>alive=true);const ping=setInterval(()=>{if(!alive){ws.terminate();return;}alive=false;ws.ping();},4000);
  ws.on('message',(data,binary)=>{
   if(binary){if(data.length>300&&data.length<300000&&data[0]===255&&data[1]===216&&data.at(-2)===255&&data.at(-1)===217){frame=Buffer.from(data);frameAt=Date.now();frameSeq++;}return;}
-  try{const v=JSON.parse(data.toString());if(v.type==='telemetry'){engine.report(v);trace?.sample(v,book?{room:book.active,transform:engine.mapReady?engine.localTransform:null,located:!!(engine.tracking&&engine.mapReady&&engine.localTransform),mode:engine.mode}:null);}}
+  try{const v=JSON.parse(data.toString());if(v.type==='telemetry'){engine.report(v);tablet?.check();trace?.sample(v,book?{room:book.active,transform:engine.mapReady?engine.localTransform:null,located:!!(engine.tracking&&engine.mapReady&&engine.localTransform),mode:engine.mode}:null);}}
   catch(e){console.warn('Invalid phone message; closing link.');ws.terminate();}
  });
  ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearInterval(ping);if(bot===ws){bot=null;frame=null;engine.disconnect();trace?.event('disconnect');console.log('Robot link disconnected.');}});
@@ -136,7 +147,7 @@ if(master){
 }
 const timer=setInterval(()=>{try{engine.tick();tablet?.check();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute '+(mapper?'Master Map 1.5.2':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute '+(mapper?'Master Map 1.5.3':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);

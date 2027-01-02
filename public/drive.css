@@ -15,3 +15,34 @@ form button{background:#106750;width:100%}
 .pad [data-dir]{font-size:0}
 .pad [data-dir]::before{content:"";display:block;margin:auto;width:46%;height:46%;background:currentColor;clip-path:polygon(50% 0,99% 49%,86% 62%,59% 35%,59% 98%,41% 98%,41% 35%,14% 62%,1% 49%);transform:rotate(var(--dir,0deg))}
 [data-dir=ul]{--dir:-45deg}[data-dir=ur]{--dir:45deg}[data-dir=left]{--dir:-90deg}[data-dir=right]{--dir:90deg}[data-dir=down]{--dir:180deg}[data-dir=dl]{--dir:-135deg}[data-dir=dr]{--dir:135deg}
+main{max-width:1220px}
+#remote:not([hidden]){display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:center}
+.view{border-radius:20px;border:1px solid #30475a;background:#112231;overflow:hidden}
+.video{position:relative;aspect-ratio:16/10;display:grid;place-items:center;background:#050d14;color:#95aabb;font-size:15px;max-height:48dvh;margin:auto}
+#camera{position:absolute;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.camtop,.readout{display:flex;align-items:center;justify-content:space-between;padding:12px 15px;gap:8px;font-size:14px}
+#toggle{font-size:14px;padding:4px 12px;min-height:40px;border-radius:12px}
+#cameraState{color:#b5cbdc}
+#cameraState.fresh{color:#76e1c0}
+.readout{font-size:16px;font-variant-numeric:tabular-nums}
+#range.alert,#message.warn{color:#ffc38c}
+.pad{width:min(100%,66dvh);gap:10px}
+#halt{background:#4c3825;border-color:#a97843;color:#ffd398;font-size:clamp(15px,2.6vmin,28px)}
+footer{grid-column:1/-1;margin-top:0}
+@media(max-aspect-ratio:1/1){
+ #remote:not([hidden]){grid-template-columns:1fr;gap:10px}
+ .view{width:min(100%,62dvh);margin:auto}
+ .video{aspect-ratio:auto;height:26dvh}
+ .pad{width:min(100%,43dvh)}
+ .camtop,.readout{padding:5px 10px;font-size:14px}
+ header{font-size:12px}
+ #message{font-size:15px;margin:8px auto}
+ footer{font-size:13px}
+}
+@media(max-height:600px) and (orientation:landscape){
+ #remote:not([hidden]){gap:6px}
+ .video{height:33dvh;aspect-ratio:auto}
+ .pad{width:min(100%,57dvh)}
+ .camtop,.readout{padding:4px 8px;font-size:12px}
+ #toggle{min-height:30px;font-size:12px}
+}
