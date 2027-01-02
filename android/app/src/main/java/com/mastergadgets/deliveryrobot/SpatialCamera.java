@@ -75,7 +75,11 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
      // Restart *only* while parked. New identity forces a fresh map match.
      if(persistentMode&&t-lostSince>=2200&&t-lastRestart>=12000&&robot.stoppedForRecovery()){
       lastRestart=t;lostSince=-1;references.reset();floorY=null;floorPlane=null;
+      // A fresh coordinate frame must not inherit points or confidence from the lost frame.
       floorRecheck=false;rawFloorEvidence.reset();floorStability.reset();naturalLandmarks.reset();
+      room=new RoomCapture();survey=new SurveyCamera(robot);probeFloor.reset();
+      lastProbeTs=-1;lastProbeAt=lastRoomAt=lastDepthAt=lastSpatialAt=lastVisualAt=0;
+      depthFrames=new DepthFrames();robot.depthDiagnostics(depthFrames.counts());
       robot.newSession(true);robot.setDepthSupported(depthEnabled);
      }
      return;}
