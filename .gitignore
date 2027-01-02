@@ -33,3 +33,5 @@ phone-key.txt
 # Local room scans and private recovery
 room-scans/
 *.survey*
+
+*.atlas*

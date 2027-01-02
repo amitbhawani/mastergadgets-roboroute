@@ -1,0 +1,82 @@
+name: RoboRoute Room Mapper 1.5
+on:
+  push:
+    branches: [oneplus-room-validation]
+    paths: ['.github/workflows/room-mapper.yml']
+permissions:
+  contents: read
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: bash scripts/test-standalone-package.sh
+      - run: bash scripts/package-mapper.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: field-mac
+          path: dist/RoboRoute-Room-Mapper-1.5-Mac.zip
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - run: |
+          javac -d /tmp/rr-anchor android/app/src/main/java/com/mastergadgets/deliveryrobot/RollingAnchors.java android/floor-test/RollingAnchorsTest.java android/app/src/main/java/com/mastergadgets/deliveryrobot/DepthFrames.java android/floor-test/DepthFramesTest.java
+          java -cp /tmp/rr-anchor com.mastergadgets.deliveryrobot.DepthFramesTest
+          java -cp /tmp/rr-anchor com.mastergadgets.deliveryrobot.RollingAnchorsTest
+      - run: gradle -p android :app:assembleDebug --no-daemon --stacktrace
+      - run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk'
+
+      - run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > /tmp/manifest.txt
+          grep -F "package: name='com.mastergadgets.deliveryrobot.mapper15' versionCode='21006'" /tmp/manifest.txt
+          grep -F "launchable-activity: name='com.mastergadgets.deliveryrobot.MainActivity'" /tmp/manifest.txt
+          cp "$APK" RoboRoute-13R-Mapper-1.5.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: field-phone
+          path: RoboRoute-13R-Mapper-1.5.apk
+          if-no-files-found: error
+  field:
+    if: github.event.head_commit.message == 'Package Room Mapper 1.5 for OnePlus 13R and Mac'
+    needs: [server, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: field-*
+          merge-multiple: true
+          path: dist
+      - name: Publish matched field preview
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          test -s RoboRoute-13R-Mapper-1.5.apk
+          unzip -tq RoboRoute-Room-Mapper-1.5-Mac.zip
+          sha256sum *.apk *.zip > SHA256SUMS.txt
+          gh release create v2.1.0-pilot.1.5 RoboRoute-13R-Mapper-1.5.apk RoboRoute-Room-Mapper-1.5-Mac.zip SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "RoboRoute Room Mapper 1.5 · OnePlus 13R and Mac" --notes "Start anywhere. Record the tracked path, camera features, depth where available and sonar. Set Home later. Plan between two points on a continuous recorded path. The preview does not move the robot. No previous install required. Close older controllers. The APK is a separate debug-signed install for supervised testing. Keep the unloaded robot on a clear level floor with an adult at its physical switch. Physical coverage and autonomous return have not been verified. See START-HERE.txt in the Mac ZIP."
+          gh release view v2.1.0-pilot.1.5 --json tagName,isPrerelease,url,assets

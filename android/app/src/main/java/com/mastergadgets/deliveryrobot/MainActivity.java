@@ -44,7 +44,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   LinearLayout root=new LinearLayout(this);root.setPadding(16,12,16,12);root.setOrientation(LinearLayout.HORIZONTAL);root.setBackgroundColor(Color.rgb(16,25,35));
   ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(0,-1,1.3f));LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(0,0,14,0);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));
   TextView title=new TextView(this);title.setText("RoboRoute · Room Mapper 1.5");title.setTextSize(20);title.setTextColor(Color.WHITE);controls.addView(title);
-  Button connect=new Button(this);connect.setText("Connect / reset local stop");connect.setOnClickListener(v->prepareRobot());controls.addView(connect);
+  Button connect=new Button(this);connect.setText("Connect / reset local stop");connect.setOnClickListener(v->prepareRobot());
   usbStatus=new TextView(this);usbStatus.setText("USB: waiting for serial device");usbStatus.setTextColor(Color.WHITE);controls.addView(usbStatus);
   mapStatus=new TextView(this);mapStatus.setText("Map: waiting for camera");mapStatus.setTextColor(Color.WHITE);controls.addView(mapStatus);
   Button stop=new Button(this);stop.setText("STOP");stop.setBackgroundColor(Color.rgb(161,34,54));stop.setTextColor(Color.WHITE);stop.setOnClickListener(v->{robot.stop("Phone emergency stop.");});controls.addView(stop);
@@ -52,7 +52,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   LinearLayout settings=new LinearLayout(this);settings.setOrientation(LinearLayout.VERTICAL);controls.addView(settings);
   TextView hint=new TextView(this);hint.setText("Use the Mac pairing address. Measure lens height from the floor. Set Home later.");settings.addView(hint);
   url=new EditText(this);url.setSingleLine(true);url.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);url.setHint("ws://192.168…/robot/…");url.setText(getPreferences(MODE_PRIVATE).getString("url",""));settings.addView(url,new LinearLayout.LayoutParams(-1,-2));
-  LinearLayout heights=new LinearLayout(this);TextView label=new TextView(this);label.setText("Lens height above floor (cm)");heights.addView(label);height=new EditText(this);height.setSingleLine(true);height.setInputType(2);height.setText(getPreferences(MODE_PRIVATE).getString("height","25"));heights.addView(height,new LinearLayout.LayoutParams(0,-2,1));settings.addView(heights);
+  LinearLayout heights=new LinearLayout(this);TextView label=new TextView(this);label.setText("Lens height above floor (cm)");heights.addView(label);height=new EditText(this);height.setSingleLine(true);height.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);height.setText(getPreferences(MODE_PRIVATE).getString("height","25"));heights.addView(height,new LinearLayout.LayoutParams(0,-2,1));settings.addView(heights);
   persistent=new CheckBox(this);persistent.setText("Record room geometry");persistent.setTextColor(Color.WHITE);persistent.setChecked(getPreferences(MODE_PRIVATE).getBoolean("persistent",true));settings.addView(persistent);
   persistent.setOnCheckedChangeListener((v,checked)->{getPreferences(MODE_PRIVATE).edit().putBoolean("persistent",checked).apply();stopAr();startAr();});
   Button floor=new Button(this);floor.setText("Recheck floor (keep map)");floor.setOnClickListener(v->{
@@ -63,6 +63,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
    }catch(Exception ex){status("Measure actual lens height (8–100 cm) first.");}
   });settings.addView(floor);
   Button ar=new Button(this);ar.setText("Restart tracking / find saved map");ar.setOnClickListener(v->{stopAr();startAr();});settings.addView(ar);
+  controls.addView(connect);
   settings.setVisibility(url.getText().toString().trim().isEmpty()?View.VISIBLE:View.GONE);
   settingsButton.setOnClickListener(v->settings.setVisibility(settings.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
   status=new TextView(this);status.setText("Waiting for USB and Mac. Saved connection reconnects automatically.");status.setTextSize(13);controls.addView(status);
@@ -100,7 +101,16 @@ public final class MainActivity extends Activity implements RobotLink.UI {
  private void prepareRobot(){
   if(!resumed)return;
   String u=url.getText().toString().trim();
+  double cm;
+  try{cm=Double.parseDouble(height.getText().toString());if(!Double.isFinite(cm)||cm<8||cm>100)throw new IllegalArgumentException();}
+  catch(Exception ex){status("Enter the measured lens height, 8 to 100 cm.");return;}
   if(!robot.connect(u))return;
+  String measurement=height.getText().toString();
+  if(!measurement.equals(getPreferences(MODE_PRIVATE).getString("height","25"))){
+   getPreferences(MODE_PRIVATE).edit().putString("height",measurement).apply();
+   if(session!=null){robot.recover("Applying measured camera height.");gl.queueEvent(()->camera.recheckFloor(cm/100));}
+   else startAr();
+  }
   getPreferences(MODE_PRIVATE).edit().putString("url",u).apply();
   usbPermissionDenied=false;usbRequested=false;pendingDeviceId=-1;
   robot.prepareAfterInspection();
@@ -136,7 +146,7 @@ public final class MainActivity extends Activity implements RobotLink.UI {
   if(!resumed||session!=null)return;
   if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CAMERA},7);return;}
   try{
-   double cm=Double.parseDouble(height.getText().toString());if(cm<8||cm>100){status("Measure the lens height and enter 8–100 cm.");return;}
+   double cm=Double.parseDouble(height.getText().toString());if(!Double.isFinite(cm)||cm<8||cm>100){status("Measure the lens height and enter 8–100 cm.");return;}
    if(ArCoreApk.getInstance().requestInstall(this,!installRequested)==ArCoreApk.InstallStatus.INSTALL_REQUESTED){installRequested=true;return;}
    session=new Session(this);Config config=new Config(session);config.setFocusMode(Config.FocusMode.AUTO);config.setPlaneFindingMode(Config.PlaneFindingMode.HORIZONTAL);
    config.setUpdateMode(Config.UpdateMode.LATEST_CAMERA_IMAGE);boolean full=session.isDepthModeSupported(Config.DepthMode.AUTOMATIC);boolean depth=full||session.isDepthModeSupported(Config.DepthMode.RAW_DEPTH_ONLY);if(depth)config.setDepthMode(full?Config.DepthMode.AUTOMATIC:Config.DepthMode.RAW_DEPTH_ONLY);boolean usePersistent=persistent.isChecked();

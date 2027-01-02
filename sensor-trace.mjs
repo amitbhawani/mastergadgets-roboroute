@@ -23,6 +23,9 @@ export class SensorTrace {
     if(Array.isArray(v[name])&&v[name].length<=cap)entry[name]=v[name];
    }
    entry.sceneId=v.sceneId;entry.sceneAge=v.sceneAge;entry.frame=frame;
+   if(v.surveyCamera)entry.surveyCamera=v.surveyCamera;
+   if(Array.isArray(v.surveyCloud)&&v.surveyCloud.length<=450){entry.surveyCloud=v.surveyCloud;entry.surveyCloudMs=v.surveyCloudMs;}
+   if(v.roomMapper===15)entry.roomMapper=15;
   }
   return this.write({kind:'telemetry',sample:entry});
  }

@@ -1,3 +1,4 @@
+import {recoverRoom} from './recover-room.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,10 +22,15 @@ if(!/^[0-9a-f]{48}$/.test(key))throw Error('Invalid private pairing key');
 if(!fs.existsSync(keyFile))fs.writeFileSync(keyFile,key+'\n',{mode:0o600,flag:'wx'});
 const pin=process.env.MG_PIN||String(crypto.randomInt(100,1000)),cookie=crypto.randomBytes(32).toString('hex');
 let bot=null,simulator=null,frame=null,frameAt=0,frameSeq=0;
-const detailed=args.includes('--free-scan');
+const mapper=args.includes('--room-mapper'),detailed=mapper||args.includes('--free-scan');
 const trace=!sim&&args.includes('--trace-sensors')?new SensorTrace(path.join(data,'private-sensor-trace-'+Date.now()+'.jsonl'),detailed?{detailed:true,maxBytes:256_000_000}:{}):null;
-const book=!sim&&args.includes('--free-scan')?new RoomBook(data):null;
-if(book)installSeed(book,path.join(root,'recovered.survey'));
+const book=!sim&&detailed?new RoomBook(data):null;
+if(book)book.mapper=mapper;
+if(book&&mapper)try{
+ const restored=recoverRoom(book,data);
+ if(restored)console.log('Recovered a previous path on this Mac ('+restored.metres.toFixed(2)+' m). No Home required.');
+}catch{console.warn('Could not recover earlier logs. Original files are unchanged.');}
+if(book&&!mapper)installSeed(book,path.join(root,'recovered.survey'));
 const engine=new RobotEngine({live:!sim,book,store:sim?null:new RouteStore(path.join(data,'live-routes.json')),send:c=>{
  trace?.command(c);
  if(sim)simulator?.command(c);
@@ -39,6 +45,7 @@ const attempts=new Map();
 let failedLogins=0;
 function dispatch(a,id,v){
  switch(a){
+ case 'preview-trail':return engine.previewTrail(id,v.room,v.start,v.end);
  case 'open-room':return engine.switchRoom(id,v.room);
  case 'align-scan':return engine.alignScan(id,v.room,v.segment,v.index,v.confirmed);
  case 'fresh-scan':if(!book||!v.room||book.active!==v.room||v.confirmed!==true)throw Error('Select a room first.');return engine.startRoom(id,true);
@@ -69,6 +76,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(!auth(req)){send(res,401,{error:'Enter access code'});return;}
   if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);if(state.scan&&trace)state.scan.log=trace.failed?'failed':trace.closed?'full':'recording';send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
+  if(req.method==='GET'&&u.pathname==='/api/atlas'&&engine.atlas){send(res,200,{room:book.active,...engine.atlas.view()});return;}
   if(req.method==='GET'&&u.pathname==='/api/survey'&&book){send(res,200,{room:book.active,...engine.layer.view()});return;}
   if(req.method==='GET'&&u.pathname==='/api/room'){send(res,200,{room:book?.active,revision:engine.roomScene.revision,points:engine.markerless?engine.roomScene.points():[]});return;}
   if(req.method==='GET'&&u.pathname==='/api/spatial'){send(res,200,{room:book?.active,revision:engine.spatialModel.revision,points:engine.spatialModel.points()});return;}
@@ -94,7 +102,7 @@ wss.on('connection',ws=>{
 });
 const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute Map Pilot 1.4 (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute '+(mapper?'Room Mapper 1.5':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);

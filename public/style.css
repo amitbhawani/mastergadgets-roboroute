@@ -45,3 +45,20 @@
 .scanButtons{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem}
 .scanButtons>*{margin-top:.45rem;max-width:100%;font-size:.88rem}
 #alignScan,#alignFirst{background:#265b97;color:white}
+#atlasTools{display:flex;align-items:center;justify-content:space-between;gap:.4rem;min-height:1.7rem;color:#b4cddd}
+#atlasMeter{font-size:.84rem}
+#atlasTools.recording #atlasMeter:before{content:'● ';color:#54e1be}
+#toggleLayer{background:transparent;border:none;color:#a3caff;font-size:.84rem;min-height:1.6rem;padding:0 3px}
+.mapper #scanTools{padding:.55rem .75rem;background:#112934;border:1px solid #274854}
+.mapper #scanStats{font-size:1rem}
+.mapper #previewTrail{background:#473c68;color:#e5d8fe}
+.mapper .scanButtons button{font-size:.83rem;min-height:35px;padding:.35rem .6rem}
+.mapper #mapNote{font-size:.82rem;line-height:1.45}
+.mapper .map-panel canvas{aspect-ratio:700/430}
+.mapper .map-panel:has(#atlasTools:not([hidden])) .legend{display:none}
+.mapper #finishLap:not([hidden]){background:#20846e;color:white;width:100%;font-weight:bold;min-height:41px}
+.mapper #lapStatus{display:none}
+.mapper .panel{border-radius:16px}
+.mapper #mapState{color:#87e6ca}
+.mapper .map-panel{border-color:#396677}
+@media(min-width:1100px){.mapper .layout{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr) minmax(0,1fr)}}

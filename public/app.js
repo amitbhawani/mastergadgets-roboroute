@@ -26,6 +26,92 @@ function trackingHelp(){
  return ({'camera-insufficient_light':'Too dark — switch on room lights.','camera-insufficient_features':'Camera needs textured objects — avoid reflections or blank walls.','camera-excessive_motion':'Robot moved too fast for tracking — stop and wait.','camera-camera_unavailable':'Phone camera unavailable — keep RoboRoute foreground.','anchor-paused':'Waiting for original map anchor to relocalize — face previously observed area.','anchor-stopped':'Original map anchor lost — route cannot safely continue.','camera-angle':'Mount phone facing forward, not steeply down.','floor-recovering':'Recovering floor plane — keep the robot stationary. Draft kept.','lens-height-mismatch':'Floor plane no longer agrees with lens height. Keep the robot on the same level floor; on the robot phone use Recheck floor if it persists.','camera-exception':'Camera tracking error — check phone app.','landmark-waiting':'Show the fixed home marker.','landmark-checking':'Hold still while the home marker is verified.','landmark-anchor-paused':'Home anchor paused — wait while stationary.','landmark-shifted':'Home marker moved — restore it to the original mount and reset tracking.','landmark-anchor-lost':'Home anchor lost — reset tracking at the fixed marker.'}[r]||'Tracking unavailable — stop and face a well-lit, previously observed area. Keep phone mounted; do not reset tracking.');
 }
 let scanData=null,scanBusy=false,scanAt=-Infinity,scanRoom,scanPicking='',scanChoice=null;
+let evidence=null,lastAtlasFetch=-Infinity,atlasBusy=false,trailA=null,showEvidence=true;
+async function readAtlas(){
+ const q=s.scan;
+ if(!q?.room||atlasBusy||evidence?.revision===q.atlas.revision||performance.now()-lastAtlasFetch<(s.armed?1200:500))return;
+ atlasBusy=true;lastAtlasFetch=performance.now();
+ try{
+  const r=await req('/api/atlas');
+  if(r.room===s?.scan?.room){evidence=r;draw();}
+ }catch(e){error(e);}finally{atlasBusy=false;}
+}
+function renderAtlas(q,located,canSelect,ready,frontWarning){
+ const a=q.atlas;
+ if(!a)return;
+ document.body.classList.add('mapper');
+ $('atlasTools').hidden=false;
+ $('mapTitle').textContent='Room map';
+ $('pickScanHome').textContent=scanPicking==='pin'?'Cancel pin':'Set Home';
+ $('pickScanHome').hidden=!q.positions||s.armed;
+ $('freshScan').hidden=!(q.room&&q.canAlign&&(q.error||q.limit||a.error||a.full));
+ $('alignFirst').hidden=!['align','pin'].includes(scanPicking);
+ $('alignScan').textContent=scanPicking==='align'?'Cancel match':'Match saved position';
+ $('previewTrail').disabled=!canSelect||q.positions<2;
+ $('previewTrail').hidden=!q.positions||s.armed;
+ $('previewTrail').textContent=scanPicking==='draft'?'Cancel route':'Plan a route';
+ $('clearTrail').hidden=!a.planned||s.armed||!!scanPicking;
+ $('toggleLayer').hidden=!a.cells;
+ $('toggleLayer').textContent=showEvidence?'Path only':'Show room';
+ $('toggleLayer').disabled=view3d;
+ $('atlasMeter').textContent=a.error?'Map write failed':a.full?'Room detail limit reached':a.frames.toLocaleString()+' camera scans · '+a.cells.toLocaleString()+' observed cells';
+ if(!scanPicking)trailA=null;
+ const sketch=scanPicking==='draft';
+ $('mapNote').textContent=sketch?(trailA?'Choose B on the same path.':'Choose A anywhere on your blue path.'):scanPicking==='pin'?'Select the new Home on the blue line. This does not move the robot.':scanPicking==='align'?'Choose a known spot and check the recorded heading.':view3d?'Drag to rotate the measured scene.':'Blue path · teal camera features · amber sonar · grey estimated surfaces';
+ if(!s.homeNavigation?.active&&!s.depthFresh){
+  $('pointInfo').textContent=a.planned?'Purple is a saved preview. Autonomous travel needs verified floor.':'You can plan along a recorded path. Automatic driving needs verified floor.';
+  $('surveyStats').textContent=sketch?$('mapNote').textContent:a.source==='camera-only'?'Camera estimates only · position uncertain':s.rcManual?'Recording · release arrows to pause':'Home is optional. Drive to add observations.';
+ }
+ if(located&&!s.armed&&!scanPicking&&ready&&!frontWarning&&!s.locked&&!q.limit&&!q.error)$('nextStep').textContent='Ready to extend this room. Drive & map adds to the saved path.';
+ if(!s.armed&&!located&&q.room&&q.canAlign&&s.localMapAction!=='restore'&&ready&&!s.locked&&!scanPicking)
+  $('nextStep').textContent='Drive from here to start a new scan, or match a saved position to extend this one.';
+ if(!s.armed&&!q.room&&q.canAlign&&ready&&!frontWarning&&!s.locked)$('nextStep').textContent='Ready. Start anywhere and steer with the arrow keys.';
+ if(s.rcManual&&!frontWarning&&located&&!s.speedGovernor&&!s.locked)$('nextStep').textContent='Recording your drive. Hold ↑ with ← or → to steer. Release to stop.';
+ if(s.locked&&s.phone?.stopReason)$('nextStep').textContent=s.phone.stopReason;
+ $('rcManual').textContent=s.rcManual?'Mapping in progress':q.room&&!located?'Drive from here':'Drive & map';
+ if(a.error){$('rcManual').disabled=true;$('nextStep').textContent='Check storage on the Mac. Room detail could not be saved.';}
+ if(!s.depthFresh&&a.frames)$('sceneState').textContent=a.frames.toLocaleString()+' scans';
+ if(!q.positions&&q.canAlign)$('placeState').textContent='Ready';
+ if(s.connected&&!s.phone?.mapper)$('nextStep').textContent='Open RoboRoute Mapper 1.5 on the OnePlus for independent camera capture.';
+ $('atlasTools').classList.toggle('recording',!!s.rcManual);
+ void readAtlas();
+}
+$('previewTrail').onclick=()=>{trailA=null;selectScanPoint('draft');};
+$('toggleLayer').onclick=()=>{showEvidence=!showEvidence;render();};
+$('clearTrail').onclick=async()=>{
+ const room=s.scan.room;if(await mapIdle()&&await action('preview-trail',{room,start:null,end:null})){evidence=null;await poll();}
+};
+async function draftPoint(hit){
+ if(!trailA){trailA=hit;render();return;}
+ const room=s.scan.room,start=trailA;
+ if(!await mapIdle()||s.scan.room!==room)return;
+ if(await action('preview-trail',{room,start,end:hit})){
+  evidence=null;scanPicking='';trailA=null;lastAtlasFetch=-Infinity;await poll();
+ }
+}
+function renderEvidence(ctx,k,tx,tz){
+ if(!evidence||!showEvidence)return;
+ const size=.1*k;
+ for(const [i,j,rays,returns,features,depth] of evidence.cells){
+  ctx.fillStyle=depth>=2?'#a2afc7ac':features>=2?'#22c1b2bf':returns>=2?'#d79f48b0':features?'#33877d88':depth?'#7890aa70':rays?'#24546d65':'#a8834644';
+  ctx.fillRect(tx(i*.1),tz(j*.1),size+.2,size+.2);
+ }
+ ctx.fillStyle='#bc93e3';
+ for(const p of evidence.bridge){ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),2,0,2*Math.PI);ctx.fill();}
+}
+function drawPlan(ctx,line,tx,tz){
+ const plan=evidence?.plan;
+ const pin=(p,label)=>{
+  if(!p)return;
+  ctx.fillStyle='#cda9ff';ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),10,0,2*Math.PI);ctx.fill();
+  ctx.fillStyle='#201833';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText(label,tx(p.x),tz(p.z)+4);
+ };
+ if(scanPicking==='draft'){if(trailA)pin(scanData?.tracks[trailA[0]]?.[trailA[1]],'A');return;}
+ if(!plan||s.armed||scanPicking||pointPicking||mapEditing||s.homeNavigation?.preview)return;
+ ctx.save();ctx.setLineDash([7,4]);line(plan,'#dfbaff',5);ctx.restore();
+ pin(plan[0],'A');pin(plan.at(-1),'B');
+}
+
 async function updateSurvey(){
  const q=s.scan;
  if(!q?.room||scanBusy||scanData?.revision===q.revision||performance.now()-scanAt<500)return;
@@ -38,7 +124,7 @@ async function updateSurvey(){
 function renderSurvey(available,frontWarning,ready,profile){
  const q=s.scan,located=!!(s.mapConfirmed&&s.mapReady&&s.tracking);
  if(scanRoom!==q.room){
-  scanRoom=q.room;scanData=null;scanPicking='';scanChoice=null;scanAt=-Infinity;
+  scanRoom=q.room;scanData=null;evidence=null;lastAtlasFetch=-Infinity;trailA=null;scanPicking='';scanChoice=null;scanAt=-Infinity;
   mapTransform=null;sceneRevision=spatialRevision=-1;scenePoints=[];spatialPoints=[];view3d=false;
   const list=$('roomList');list.replaceChildren();
   for(const name of q.rooms){
@@ -86,6 +172,7 @@ function renderSurvey(available,frontWarning,ready,profile){
   s.localMapAction==='restore'?'Verify the purple position and confirm location.':
   q.canAlign&&q.room?'Match position at a known spot on this path, or start a separate scan.':'Wait for stable camera tracking while parked.';
  }
+ renderAtlas(q,located,canSelect,ready,frontWarning);
  void updateSurvey();
 }
 function selectScanPoint(kind){
@@ -124,6 +211,7 @@ function pickOnSurvey(e){
  const x=((e.clientX-b.left)*m.w/b.width-m.w/2)/m.k+m.x,z=((e.clientY-b.top)*m.h/b.height-m.h/2)/m.k+m.z;
  let best=.22,hit;
  scanData.tracks.forEach((a,i)=>a.forEach((p,j)=>{const d=Math.hypot(p.x-x,p.z-z);if(d<best){best=d;hit=[i,j];}}));
+ if(hit&&scanPicking==='draft')return draftPoint(hit);
  if(hit)return saveScanPoint(...hit,scanPicking);
  error(Error('Choose a point closer to the blue line.'));
 }
@@ -286,6 +374,7 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
  let pts=map.map(a=>({x:(a[0]+.5)*cell,z:(a[1]+.5)*cell}));if(s.markerless&&!s.armed&&!pointPicking&&!mapEditing&&scenePoints.length){
   for(const [x,y,z] of scenePoints)if(y>.15&&y<2.2)pts.push({x,z});
  }
+ if(evidence&&showEvidence){for(const [i,j] of evidence.cells)pts.push({x:(i+.5)*.1,z:(j+.5)*.1});pts.push(...evidence.bridge);}
  if(scanData){for(const a of scanData.tracks)pts.push(...a);for(const [x,z] of scanData.echoes)pts.push({x,z});}
  for(const seg of s.journal?.segments||[])pts.push(...seg);for(const r of Object.values(s.routes))if(r)pts.push(...r.points);if(s.record)pts.push(...s.record.points);if(s.pausedRecord)pts.push(...s.pausedRecord.points);if(s.mapDraft)pts.push(...s.mapDraft.points);if(s.pose||s.lastKnownPose)pts.push(s.pose||s.lastKnownPose);const nav=s.homeNavigation||{},profile=nav.profile||s.locationFinder?.savedProfile;if(profile){pts.push(profile.origin);for(const p of Object.values(profile.targets))if(p)pts.push(p);}if(!pts.length){mapTransform=null;ctx.fillStyle='#a9bdcc';ctx.font='18px system-ui';ctx.textAlign='center';ctx.fillText('Waiting for spatial data',w/2,h/2);return;}
  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
@@ -295,6 +384,7 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
   ctx.fillStyle='#8d9da858';const size=Math.max(1,k*.07);
   for(const [x,y,z] of scenePoints)if(y>.15&&y<2.2)ctx.fillRect(tx(x)-size/2,tz(z)-size/2,size,size);
  }
+ renderEvidence(ctx,k,tx,tz);
  for(const [i,j,b] of map){ctx.fillStyle=b===2?'#263744':b===1?'#e97757':'#36566b';ctx.fillRect(tx(i*cell),tz(j*cell),cell*k+.3,cell*k+.3);}
  if(profile){ctx.save();ctx.strokeStyle='#668eaa';ctx.setLineDash([7,5]);ctx.beginPath();ctx.arc(tx(profile.origin.x),tz(profile.origin.z),profile.radius*k,0,2*Math.PI);ctx.stroke();ctx.restore();}
  for(const [i,j] of nav.risk||[]){ctx.fillStyle='#e9a04d70';ctx.fillRect(tx(i*cell),tz(j*cell),cell*k+.3,cell*k+.3);}
@@ -313,6 +403,7 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
    ctx.save();ctx.translate(tx(p.x),tz(p.z));ctx.rotate(p.yaw);ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-10,0);ctx.lineTo(20,0);ctx.lineTo(11,-8);ctx.moveTo(20,0);ctx.lineTo(11,8);ctx.stroke();ctx.restore();
   }
  }else for(const seg of s.journal?.segments||[])line(seg,'#f3ba63',3);
+ drawPlan(ctx,line,tx,tz);
  line(s.record?.points||s.pausedRecord?.points,'#ffc777',3);line(s.planned,'#53e6a8',4);line(s.mapDraft?.points,'#ffc777',4);line(nav.preview?.path,'#53e6a8',3);
  if(profile)for(const [name,p] of Object.entries(profile.targets)){if(!p)continue;ctx.fillStyle=name==='home'?'#50d7ad':'#67b8ff';ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),6,0,Math.PI*2);ctx.fill();ctx.font='bold 14px system-ui';ctx.textAlign='left';ctx.fillText(name==='home'?'Home':'Kitchen',tx(p.x)+8,tz(p.z)-8);}
  if(nav.preview?.target){const p=nav.preview.target;ctx.strokeStyle='#fefefe';ctx.lineWidth=2;ctx.beginPath();ctx.arc(tx(p.x),tz(p.z),8,0,Math.PI*2);ctx.stroke();}
