@@ -1,5 +1,6 @@
 // A re-buildable survey. No pose, saved floor, controller state or motor
 // command is ever written from this module. Each pass keeps its own origin.
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads';
@@ -12,7 +13,8 @@ import {dist,wrap,validPose} from './navigation.mjs';
 const asPoint=([x,z])=>({x,z});
 function load(book,id){
  const file=book.store(id).file,layer=new SurveyLayer(file),atlas=new Atlas(file);
- if(layer.error||atlas.error||!layer.count)return null;
+ if(layer.error||atlas.error)throw Error('Cannot read source survey. Previous master kept.');
+ if(!layer.count)return null;
  let frames=[];
  try{const v=JSON.parse(fs.readFileSync(file+'.visual-local-v1','utf8'));if(v.format===1&&validateKeyframes(v.frames))frames=v.frames;}catch{}
  const features=[...atlas.cells.values()].filter(q=>q[4]>=2||q[5]>=2).map(q=>({x:q[0]*.1+.05,z:q[1]*.1+.05}));
@@ -58,59 +60,146 @@ function loadLinks(dir,scans){
  }catch{}
  return links;
 }
+// One vertex per saved pass. A pair is compared even when neither side
+// currently localizes the robot. The active frame is only a display choice.
+export function solveGroups(ids,edges){
+ const adj=new Map(ids.map(id=>[id,[]]));
+ for(const e of edges){
+  adj.get(e.right).push([e.left,e.result.a,e]);
+  adj.get(e.left).push([e.right,inverse(e.result.a),e]);
+ }
+ const groups=[],seen=new Set(),conflicts=new Set();
+ for(const origin of [...ids].sort()){
+  if(seen.has(origin))continue;
+  const poses=new Map([[origin,zero]]),queue=[origin],tree=[];
+  let bad=false;
+  for(const parent of queue){
+   seen.add(parent);
+   for(const [child,a,edge] of adj.get(parent)){
+    const p=project(a,poses.get(parent)),old=poses.get(child);
+    if(!old){poses.set(child,p);queue.push(child);tree.push(edge);continue;}
+    if(dist(old,p)>.28||Math.abs(wrap(old.yaw-p.yaw))>.12)bad=true;
+   }
+  }
+  // A contradictory loop has no trustworthy winning edge. Keep measurements
+  // separate until the inconsistency is resolved. Never splice a path.
+  if(bad)for(const id of queue){
+   conflicts.add(id);groups.push({origin:id,poses:new Map([[id,zero]]),tree:[]});
+  }else groups.push({origin,poses,tree});
+ }
+ return {groups,conflicts};
+}
+
+// A persistent return is evidence of a possible obstacle, including furniture.
+// One scan gets one vote per 10 cm bin. A ray through it or a driven centreline
+// counts against it. No raised surface is promoted to a navigable wall.
+export function repeatedReturns(scans,poses){
+ const all=new Map();
+ for(const s of scans){
+  const a=poses.get(s.id),hits=new Set(),misses=new Set();
+  function bin(p){const q=project(p,a);return Math.round(q.x*10)+','+Math.round(q.z*10);}
+  for(const p of s.echoes)hits.add(bin(p));
+  for(const [i,j,ray,hit,,surface] of s.atlas.cells.values()){
+   const k=bin({x:i*.1+.05,z:j*.1+.05});
+   if(hit||surface>=2)hits.add(k);
+   if(ray>=2&&!hit)misses.add(k);
+  }
+  for(const seg of s.layer.tracks)for(const p of seg)misses.add(bin(p));
+  for(const [set,col] of [[hits,0],[misses,1]])for(const k of set){
+   if(!all.has(k))all.set(k,[0,0]);
+   all.get(k)[col]++;
+  }
+ }
+ const out=[];
+ for(const [k,[hit,miss]] of all)if(hit>=2&&miss===0){
+  const [x,z]=k.split(',').map(Number);out.push([x/10,z/10,hit]);
+ }
+ return out;
+}
 export function buildMaster(root,active,cache=new Map()){
  const book=new RoomBook(root);
  if(!active||book.active!==active)return null;
  const scans=[active,...book.names.filter(n=>n!==active)].map(id=>load(book,id)).filter(Boolean);
  if(scans[0]?.id!==active)return null;
- const known=loadLinks(book.dir,scans);
- const poses=new Map([[active,zero]]),links=[],conflicts=new Set();
- // Breadth first, allowing an overlapping third pass to join two older passes.
- for(let depth=0;depth<4;depth++){
-  const sources=scans.filter(u=>poses.has(u.id));let added=0;
-  for(const child of scans){
-   if(poses.has(child.id)||conflicts.has(child.id))continue;
-   const choices=[];
-   for(const parent of sources){
-    const [a,b]=child.id<parent.id?[child,parent]:[parent,child];
-    const key=a.id+'|'+b.id;
-    const version=[a,b].map(v=>[v.layer.echoes.size,v.features.length,v.frames.length].join('-')).join('/');
-    let m=cache.get(key);
-    if(!m||m.version!==version){m={version,result:alignScans(a,b)};cache.set(key,m);}
-    const prior=known.get(key);
-    if(prior&&m.result&&(dist(prior.result.a,m.result.a)>.24||Math.abs(wrap(prior.result.a.yaw-m.result.a.yaw))>.12)){
-     conflicts.add(child.id);continue;
-    }
-    const match=prior?.result||m.result;
-    if(!match)continue;
-    const rel=child===a?match.a:inverse(match.a);
-    choices.push({id:child.id,parent:parent.id,method:match.method,count:match.count,pose:project(rel,poses.get(parent.id)),
-       proof:prior||{left:a.id,right:b.id,a:witness(a),b:witness(b),result:match}});
-   }
-   if(!choices.length||conflicts.has(child.id))continue;
-   const best=choices[0];
-   if(choices.some(c=>dist(c.pose,best.pose)>.28||Math.abs(wrap(c.pose.yaw-best.pose.yaw))>.12)){conflicts.add(child.id);continue;}
-   poses.set(child.id,best.pose);
-   const {proof,...edge}=best;
-   known.set(proof.left+'|'+proof.right,proof);
-   links.push(edge);added++;
+ const known=loadLinks(book.dir,scans),edges=[],disputed=new Set();
+ const byId=new Map(scans.map(s=>[s.id,s]));
+ const ids=[...byId.keys()].sort();
+ const version=new Map(scans.map(s=>[s.id,createHash('sha256').update(JSON.stringify([s.anchor,s.echoes,s.features,s.frames])).digest('hex')]));
+ let comparisons=0;
+ for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){
+  const a=byId.get(ids[i]),b=byId.get(ids[j]),key=a.id+'|'+b.id;
+  const stamp=version.get(a.id)+version.get(b.id);
+  let m=cache.get(key);
+  if(!m||m.version!==stamp){m={version:stamp,result:alignScans(a,b)};cache.set(key,m);}
+  comparisons++;
+  const prior=known.get(key);
+  if(prior&&m.result&&(dist(prior.result.a,m.result.a)>.24||Math.abs(wrap(prior.result.a.yaw-m.result.a.yaw))>.12)){
+   disputed.add(a.id);disputed.add(b.id);continue;
   }
-  if(!added)break;
+  if(prior||m.result)edges.push(prior||{left:a.id,right:b.id,a:witness(a),b:witness(b),result:m.result});
  }
+ const {groups,conflicts}=solveGroups(ids,edges.filter(e=>!disputed.has(e.left)&&!disputed.has(e.right)));
+ for(const id of disputed)conflicts.add(id);
+ for(const e of edges)if(!conflicts.has(e.left)&&!conflicts.has(e.right))known.set(e.left+'|'+e.right,e);
+ const current=groups.find(g=>g.poses.has(active));
+ const relative=inverse(current.poses.get(active));
+ const poses=new Map([...current.poses].map(([id,p])=>[id,id===active?zero:project(p,relative)]));
+ const links=current.tree.map(e=>({id:e.left,parent:e.right,method:e.result.method,count:e.result.count,pose:poses.get(e.left)}));
+ const sections=groups.map(g=>{
+  const parts=[...g.poses.keys()].map(id=>byId.get(id));
+  return {origin:g.origin,transforms:Object.fromEntries(g.poses),passes:parts.length,
+   metres:parts.reduce((t,s)=>t+s.layer.metres,0),positions:parts.reduce((t,s)=>t+s.layer.count,0),
+   repeated:parts.length>1?repeatedReturns(parts,g.poses):[]};
+ }).sort((a,b)=>b.passes-a.passes||b.metres-a.metres);
+ const info={comparisons,groups:sections.length,aligned:scans.length-sections.length,
+  largest:sections[0].passes,totalMetres:sections.reduce((t,s)=>t+s.metres,0),
+  totalPositions:sections.reduce((t,s)=>t+s.positions,0),conflicts:conflicts.size};
+ const repeated=sections.find(g=>g.origin===current.origin).repeated.map(([x,z,n])=>{
+  const p=project({x,z},relative);return [p.x,p.z,n];
+ });
  const joined=scans.filter(u=>poses.has(u.id));
  const pending=scans.filter(u=>!poses.has(u.id)).map(u=>({id:u.id,metres:u.layer.metres,positions:u.layer.count,reason:conflicts.has(u.id)?'conflicting':'unplaced',outline:evenly(u.layer.tracks.flat(),160)}));
  const history=joined.slice(1);
- const base={format:1,room:active,links,pending,joined:joined.length,passes:scans.length,unread:book.names.length-scans.length,
+ const base={format:1,info,currentMetres:scans[0].layer.metres,room:active,links,pending,joined:joined.length,passes:scans.length,unread:book.names.length-scans.length,
  previousMetres:history.reduce((n,v)=>n+v.layer.metres,0),previousPositions:history.reduce((n,v)=>n+v.layer.count,0)};
- const full={...base,established:[...known.values()],...bundle(joined,poses),
+ // Preserve original geometry so this private file is a complete survey
+ // even if an alignment is later withdrawn. No images, PINs or pairing tokens.
+ const sources=scans.map(u=>({id:u.id,metres:u.layer.metres,tracks:u.layer.tracks,
+  echoes:[...u.layer.echoes.values()],cells:[...u.atlas.cells.values()],bridge:u.atlas.bridge}));
+ // Materialize each connected section in a stable coordinate frame.
+ for(const g of sections)if(g.passes>1){
+  const t=new Map(Object.entries(g.transforms));g.geometry=bundle([...t.keys()].map(id=>byId.get(id)),t);
+ }
+ const full={...base,revision:2,savedAt:new Date().toISOString(),sections,sources,established:[...known.values()],...bundle(joined,poses),
   unplaced:scans.filter(u=>!poses.has(u.id)).map(u=>({id:u.id,tracks:u.layer.tracks,echoes:[...u.layer.echoes.values()],cells:[...u.atlas.cells.values()]}))};
  const dest=path.join(book.dir,'master-room.json'),tmp=dest+'.tmp';
  if(JSON.parse(fs.readFileSync(book.index,'utf8'))!==active)return null;
- fs.writeFileSync(tmp,JSON.stringify(full),{mode:0o600});fs.renameSync(tmp,dest);
+ // Do not shrink a survey if a source was deleted or became unreadable.
+ if(fs.existsSync(dest)){
+  const old=JSON.parse(fs.readFileSync(dest,'utf8'));
+  if(old.sources?.some(s=>s.tracks.flat().length>(byId.get(s.id)?.layer.count??0)||
+   s.echoes.length>(byId.get(s.id)?.echoes.length??0)||s.cells.length>(byId.get(s.id)?.atlas.cells.size??0))){
+   if(!fs.existsSync(dest+'.before-shrink'))fs.copyFileSync(dest,dest+'.before-shrink',fs.constants.COPYFILE_EXCL);
+  }
+  const oldIds=old.sources?.map(s=>s.id)||[old.room,...(old.pending||[]).map(p=>p.id),...(old.established||[]).flatMap(e=>[e.left,e.right])];
+  if(oldIds.some(id=>!byId.has(id)))throw Error('Missing saved survey. Previous master kept.');
+  if(old.revision!==2&&!fs.existsSync(dest+'.before-1.5.2'))fs.copyFileSync(dest,dest+'.before-1.5.2',fs.constants.COPYFILE_EXCL);
+ }
+ fs.writeFileSync(tmp,JSON.stringify(full),{mode:0o600});
+ if(JSON.parse(fs.readFileSync(book.index,'utf8'))!==active){fs.unlinkSync(tmp);return null;}
+ fs.renameSync(tmp,dest);
  // The dashboard draws the live scan separately to keep it responsive.
  const past=bundle(history,poses);
  const step=Math.max(1,Math.ceil(base.previousPositions/16000));
- return {...base,tracks:past.tracks.map(seg=>seg.filter((_,i)=>i%step===0||i===seg.length-1)),echoes:evenly(past.echoes,6000),cells:evenly(past.cells,16000)};
+ // Disconnected matches get individual thumbnails with independent axes.
+ const overview=sections.filter(g=>g.passes>1&&!g.transforms[active]).map(g=>{
+  const paths=Object.entries(g.transforms).flatMap(([id,t])=>byId.get(id).layer.tracks.map(seg=>evenly(seg,80).map(p=>project(p,t))));
+  let x=Infinity,z=Infinity,X=-Infinity,Z=-Infinity;
+  for(const seg of paths)for(const p of seg){x=Math.min(x,p.x);z=Math.min(z,p.z);X=Math.max(X,p.x);Z=Math.max(Z,p.z);}
+  const k=Math.min(154/Math.max(.1,X-x),82/Math.max(.1,Z-z));
+  return {passes:g.passes,metres:g.metres,lines:evenly(paths,100).map(seg=>seg.map(p=>[Math.round(82+(p.x-(X+x)/2)*k),Math.round(46+(p.z-(Z+z)/2)*k)]))};
+ });
+ return {...base,overview,repeated:evenly(repeated,8000),tracks:past.tracks.map(seg=>seg.filter((_,i)=>i%step===0||i===seg.length-1)),echoes:evenly(past.echoes,6000),cells:evenly(past.cells,16000)};
 }
 if(!isMainThread&&workerData?.masterRoom){
  const cache=new Map();let prior='';
@@ -119,7 +208,11 @@ if(!isMainThread&&workerData?.masterRoom){
    const key=room+'|'+files.map(file=>['.survey','.atlas','.visual-local-v1'].map(ext=>fs.statSync(file+ext,{throwIfNoEntry:false})?.mtimeMs||0).join(',')).join('|');
    if(key===prior){parentPort.postMessage({same:true});return;}
    const result=buildMaster(root,room,cache);
-   if(result){prior=key;parentPort.postMessage({room,data:JSON.stringify(result)});}
+   if(result){
+    prior=key;
+    const label='Saved '+result.passes+' passes in one file · '+result.info.comparisons+' pairs checked · '+result.info.groups+' separate map sections';
+    parentPort.postMessage({room,label,data:JSON.stringify(result)});
+   }
    else parentPort.postMessage({same:true});
   }catch{parentPort.postMessage({room,failed:true});}
  });
@@ -135,7 +228,7 @@ export class MasterRoom {
    w.on('message',m=>{
     this.busy=false;
     if(m.same||this.book.active!==m.room)return;
-    this.data={room:m.room,json:m.data||JSON.stringify({room:m.room,failed:true})};this.serial++;
+    this.data={room:m.room,label:m.label,failed:!!m.failed,json:m.data||JSON.stringify({room:m.room,failed:true})};this.serial++;
    });
    w.on('error',()=>{this.data={room,json:JSON.stringify({room,failed:true})};this.serial++;});
    w.on('exit',()=>{this.busy=false;this.worker=null;});w.unref();

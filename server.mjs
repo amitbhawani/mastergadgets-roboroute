@@ -1,3 +1,4 @@
+import {Tablet} from './tablet.mjs';
 import {MasterRoom} from './master-room.mjs';
 import {recoverRoom} from './recover-room.mjs';
 import http from 'node:http';
@@ -62,32 +63,46 @@ function dispatch(a,id,v){
  }
 }
 const master=book&&mapper?new MasterRoom(book):null;
+const tablet=master?new Tablet(engine):null;
+let padPin;do{padPin=String(crypto.randomInt(100,1000));}while(padPin===pin);
+const local=req=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 const server=http.createServer(async(req,res)=>{
  try{
   if(!privateIP(req.socket.remoteAddress)){send(res,403,{error:'Private LAN only'});return;}
   const u=new URL(req.url,'http://local');
   if(req.method==='GET'&&!u.pathname.startsWith('/api/')){
-   const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/marker.html':'marker.html','/marker.css':'marker.css','/home-marker.png':'home-marker.png'},f=files[u.pathname];if(!f){res.writeHead(404);res.end();return;}
+   const files={'/drive':'drive.html','/drive.css':'drive.css','/drive.js':'drive.js','/':'index.html','/app.js':'app.js','/style.css':'style.css','/marker.html':'marker.html','/marker.css':'marker.css','/home-marker.png':'home-marker.png'},f=files[u.pathname];if(!f){res.writeHead(404);res.end();return;}
    res.writeHead(200,{'Content-Type':f.endsWith('.png')?'image/png':f.endsWith('.js')?'text/javascript; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-store','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'"});res.end(fs.readFileSync(path.join(root,'public',f)));return;
   }
   if(req.method==='POST'&&req.headers.origin&&req.headers.origin!=='http://'+req.headers.host){send(res,403,{error:'Cross-origin request blocked'});return;}
-  if(req.method==='POST'&&u.pathname==='/api/login'){
+  if(tablet&&req.method==='POST'&&u.pathname==='/api/tablet'){
+   if(!tablet.session||!String(req.headers.cookie||'').split(/;\s*/).includes('mg_tablet='+tablet.session)){send(res,401,{error:'Enter the iPad code.'});return;}
+   const v=await read(req);
+   if(!String(req.headers.cookie||'').split(/;\s*/).includes('mg_tablet='+tablet.session)){send(res,401,{error:'Session expired.'});return;}
+   send(res,200,tablet.receive(v));return;
+  }
+  const padLogin=!!tablet&&u.pathname==='/api/tablet-login';
+  if(req.method==='POST'&&(u.pathname==='/api/login'||padLogin)){
    if(failedLogins>=5||((attempts.get(req.socket.remoteAddress)||0)>=3)){send(res,429,{error:'Too many incorrect codes. Stop robot and restart the Mac app to unlock login.'});return;}
-   const v=await read(req);if(failedLogins>=5||((attempts.get(req.socket.remoteAddress)||0)>=3)){send(res,429,{error:'Login locked. Restart the Mac app after stopping the robot.'});return;}if(v.pin!==pin){failedLogins++;attempts.set(req.socket.remoteAddress,(attempts.get(req.socket.remoteAddress)||0)+1);send(res,401,{error:'Incorrect access code.'});return;}
-   attempts.delete(req.socket.remoteAddress);send(res,200,{ok:true},{'Set-Cookie':'mg_session='+cookie+'; HttpOnly; SameSite=Strict; Path=/'});return;
+   const v=await read(req);if(failedLogins>=5||((attempts.get(req.socket.remoteAddress)||0)>=3)){send(res,429,{error:'Login locked. Restart the Mac app after stopping the robot.'});return;}if(v.pin!==(padLogin?padPin:pin)){failedLogins++;attempts.set(req.socket.remoteAddress,(attempts.get(req.socket.remoteAddress)||0)+1);send(res,401,{error:'Incorrect access code.'});return;}
+   attempts.delete(req.socket.remoteAddress);
+   if(padLogin){send(res,200,{ok:true},{'Set-Cookie':'mg_tablet='+tablet.login()+'; HttpOnly; SameSite=Strict; Path=/api/tablet'});return;}
+   send(res,200,{ok:true},{'Set-Cookie':'mg_session='+cookie+'; HttpOnly; SameSite=Strict; Path=/'});return;
   }
   if(!auth(req)){send(res,401,{error:'Enter access code'});return;}
   if(req.method==='GET'&&u.pathname==='/api/master-room'&&master){
    if(!master.data||master.data.room!==book.active){send(res,200,{});return;}
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(master.data.json);return;
   }
-  if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);if(master&&master.data?.room===book.active)state.masterRev=master.serial;if(state.scan&&trace)state.scan.log=trace.failed?'failed':trace.closed?'full':'recording';send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
+  if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);if(master&&master.data?.room===book.active)state.masterRev=master.serial;if(tablet&&local(req))state.tablet={present:tablet.present,active:tablet.active};
+  if(state.scan&&trace)state.scan.log=trace.failed?'failed':trace.closed?'full':'recording';send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
   if(req.method==='GET'&&u.pathname==='/api/atlas'&&engine.atlas){send(res,200,{room:book.active,...engine.atlas.view()});return;}
   if(req.method==='GET'&&u.pathname==='/api/survey'&&book){send(res,200,{room:book.active,...engine.layer.view()});return;}
   if(req.method==='GET'&&u.pathname==='/api/room'){send(res,200,{room:book?.active,revision:engine.roomScene.revision,points:engine.markerless?engine.roomScene.points():[]});return;}
   if(req.method==='GET'&&u.pathname==='/api/spatial'){send(res,200,{room:book?.active,revision:engine.spatialModel.revision,points:engine.spatialModel.points()});return;}
   if(req.method==='GET'&&u.pathname==='/api/camera'){if(!frame||Date.now()-frameAt>2000){res.writeHead(404);res.end();return;}res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(frame);return;}
-  if(req.method==='POST'&&u.pathname==='/api/action'){const {action,id,...v}=await read(req);dispatch(action,id,v);send(res,200,{ok:true});return;}
+  if(req.method==='POST'&&u.pathname==='/api/action'){const {action,id,...v}=await read(req);if(action==='start-tablet'&&tablet&&local(req))tablet.start(id,v.checks);
+   else{dispatch(action,id,v);tablet?.check();}send(res,200,{ok:true});return;}
   send(res,404,{error:'Not found'});
  }catch(e){send(res,400,{error:String(e.message).slice(0,180)});}
 });
@@ -106,14 +121,27 @@ wss.on('connection',ws=>{
  });
  ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearInterval(ping);if(bot===ws){bot=null;frame=null;engine.disconnect();trace?.event('disconnect');console.log('Robot link disconnected.');}});
 });
-if(master){master.refresh();setInterval(()=>master.refresh(),1500).unref();}
-const timer=setInterval(()=>{try{engine.tick();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
+if(master){
+ let serial=0,count='';
+ console.log('Private master file: '+path.join(book.dir,'master-room.json'));
+ master.refresh();
+ setInterval(()=>{
+  master.refresh();
+  if(!master.data||serial===master.serial)return;
+  serial=master.serial;
+  if(master.data.failed){console.warn('Master rebuild failed. Original scans kept.');return;}
+  const label=master.data.label;
+  if(label&&label!==count){console.log(label);count=label;}
+ },1500).unref();
+}
+const timer=setInterval(()=>{try{engine.tick();tablet?.check();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute '+(mapper?'Master Map 1.5.1':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute '+(mapper?'Master Map 1.5.2':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);
- for(const line of pairingLines(addresses,port,key,sim))console.log(line);
+ if(tablet)for(const ip of addresses)console.log('iPad drive only: http://'+ip+':'+port+'/drive   iPad code: '+padPin);
+ for(const line of pairingLines(addresses,port,key,sim))if(!tablet||!line.startsWith('iPad:'))console.log(line);
  console.log('Keep this private. No port forwarding. Physical stop operator required.');
 });
 let shutting=false;function shutdown(){if(shutting)return;shutting=true;clearInterval(timer);engine.stop('Server stopped.',true);simulator?.close();trace?.event('shutdown');trace?.close();setTimeout(()=>{bot?.terminate();server.close();process.exit(0);},250).unref();}

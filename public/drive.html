@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RoboRoute · iPad drive</title><link rel="stylesheet" href="/drive.css"><script src="/drive.js" defer></script></head>
+<body><main>
+<header><span>MASTER GADGETS &nbsp; / &nbsp; ROBOROUTE</span><button id="stop" disabled>■ STOP</button></header>
+<form id="login"><h1>Connect iPad</h1><label for="pin">Enter the iPad code from Mac Terminal</label><input id="pin" inputmode="numeric" autocomplete="off" maxlength="3" required><button>Connect</button></form>
+<div id="message" role="status"></div>
+<section hidden id="remote"><div class="pad" aria-label="Drive controls">
+<button data-dir="ul" aria-label="Forward left">↖</button><button data-dir="up" aria-label="Forward">↑</button><button data-dir="ur" aria-label="Forward right">↗</button>
+<button data-dir="left" aria-label="Turn left">←</button><button id="halt" aria-label="Stop session">■</button><button data-dir="right" aria-label="Turn right">→</button>
+<button data-dir="dl" aria-label="Reverse left">↙</button><button data-dir="down" aria-label="Reverse">↓</button><button data-dir="dr" aria-label="Reverse right">↘</button></div>
+<footer>Hold one arrow to drive. Lift to stop. Check behind before reversing.<br>Adult beside the power switch at all times.</footer></section></main></body></html>

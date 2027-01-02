@@ -45,10 +45,28 @@ function syncMaster(q){
   if(m.room===s?.scan?.room){master=m;masterRev=rev;}
  }).catch(()=>{master={failed:true,room:q.room};}).finally(()=>{masterBusy=false;});
 }
+let previewRev=-1;
+function showOverview(m){
+ const box=$('overview');
+ box.hidden=planStage||!m?.overview?.length||s.armed;
+ if(box.hidden||previewRev===masterRev)return;
+ previewRev=masterRev;
+ box.replaceChildren();
+ for(const g of m.overview){
+  const c=document.createElement('canvas');c.width=164;c.height=92;
+  const ctx=c.getContext('2d');
+  ctx.fillStyle='#0b1825';ctx.fillRect(0,0,164,92);
+  ctx.strokeStyle='#b199fa';ctx.lineWidth=1.7;
+  for(const path of g.lines){ctx.beginPath();for(const [x,y] of path)ctx.lineTo(x,y);ctx.stroke();}
+  const card=document.createElement('span');card.append(c,document.createTextNode(g.passes+' passes · '+g.metres.toFixed(1)+' m'));
+  box.append(card);
+ }
+}
 function renderMaster(q,located,ready){
  syncMaster(q);
  const m=master?.room===q.room&&!master?.failed?master:null;
  const busy=s.mode!=='idle'||s.armed||!!s.homeNavigation?.active||!!s.mapDraft||mapEditing||pointPicking||!!scanPicking;
+ showOverview(m);
  const pending=m?.pending||[],count=m?.joined||1;
  $('stage').hidden=false;$('stage').disabled=busy;
  $('stage').textContent=planStage?'Back to mapping':'Destinations';
@@ -68,8 +86,14 @@ function renderMaster(q,located,ready){
   }
   $('scanStats').textContent=(q.metres+(m?.previousMetres||0)).toFixed(2)+' m recorded · '+(q.positions+(m?.previousPositions||0)).toLocaleString()+' positions';
   if(m?.joined>1)$('masterLine').textContent=$('masterLine').textContent.replace(' · '+((m.previousMetres||0)+q.metres).toFixed(2)+' m travelled','');
+  if(m?.info&& !planStage){
+   const a=m.info;
+   $('masterLine').textContent=m.passes===1?'First pass saved':a.groups===1?'All '+m.passes+' passes aligned · '+a.comparisons+' pairs checked':
+    m.passes+' passes saved · '+a.comparisons+' pairs checked · '+a.groups+' separate sections · '+count+' in view'+(a.conflicts?' · alignment conflict':'');
+   $('scanStats').textContent=(a.totalMetres-m.currentMetres+q.metres).toFixed(2)+' m total travel · '+q.metres.toFixed(2)+' m this pass';
+  }
   $('rcManual').textContent='Drive & map';
-  $('mapNote').textContent='Blue · this pass    /    Violet · aligned passes    /    Amber · sonar returns';
+  $('mapNote').textContent='Blue · this pass    /    Violet · aligned passes    /    Amber · sonar    /    Coral · repeated obstacle estimates';
   if(q.log&&q.log!=='recording')$('masterLine').textContent+=' · Raw sensor log '+q.log;
   if(!q.atlas.error&&!q.atlas.full)$('atlasMeter').textContent=q.ranges+' sonar points · '+q.atlas.frames+' camera scans this pass';
   if(s.connected&&ready&&s.phone?.mapper&&!s.phone?.bumper&&!s.phone?.localStop&&!s.mapInvalidated&&!q.atlas.error&&!s.homeNavigation?.active&&s.mode==='idle'){
@@ -81,6 +105,8 @@ function renderMaster(q,located,ready){
    else if(range<=cut)hint='Forward paused. Sonar reads '+Math.round(range)+' cm within the '+cut+' cm stop distance. Release the arrows.';
    else if(s.rcFrontBlocked||s.phone.directHold)hint='Release all arrows. Check the path before pressing again.';
    else if(!s.locked&&!s.speedGovernor)hint=s.rcManual?(pending.length?'Drive back past familiar furniture to connect saved passes automatically.':'Hold ↑ to drive. Add ← or → to steer. Release to stop.'):'Drive & map saves each pass and checks for overlap automatically.';
+   if(s.tablet?.active)hint='iPad driving · Mac STOP remains available. Stay beside the power switch.';
+   else if(s.tablet?.present&&!s.armed)hint=s.owner&&!own()?'Release the other controller.':!q.canStart?'iPad connected. Wait for stationary tracking.':!(range>100)?'iPad connected. Wait for live sonar above 100 cm.':'iPad connected. An adult can now select Enable iPad.';
    if(hint)$('nextStep').textContent=hint;
   }
  }
@@ -90,7 +116,7 @@ $('mapDownload').onclick=()=>{
  const src=$('map'),out=document.createElement('canvas');out.width=src.width;out.height=src.height+112;
  const g=out.getContext('2d');g.fillStyle='#111f2c';g.fillRect(0,0,out.width,out.height);
  g.fillStyle='#ecf4ff';g.font='bold 19px system-ui';g.fillText('Master Gadgets   /   Room survey',18,29);
- g.font='13px system-ui';g.fillStyle='#a5dfd7';g.fillText($('scanStats').textContent+'   ·   '+master.pending.length+' passes awaiting overlap',18,52);
+ g.font='13px system-ui';g.fillStyle='#a5dfd7';g.fillText($('scanStats').textContent+'   ·   '+master.pending.length+' passes outside this view',18,52);
  g.drawImage(src,0,64);g.fillStyle='#d3e3ee';g.fillText('Blue  Current pass     Violet  Earlier passes     Amber  Sonar     ·     Estimated coverage only',18,out.height-19);
  const link=document.createElement('a');link.href=out.toDataURL('image/png');link.download='Master-Gadgets-Room-Map.png';link.click();
 };
@@ -112,6 +138,12 @@ function drawHistory(ctx,k,tx,tz,line){
  ctx.restore();
 }
 
+$('padStart').onclick=async()=>{
+ if(s?.tablet?.active){cancel(false);await action('stop');await poll();return;}
+ if(!s?.tablet?.present||s.armed||held.size)return;
+ if(!await ask('Enable supervised iPad drive','An adult must stay at the physical power switch. Verify a clear level area away from people, pets and edges, an unloaded robot, direction, braking, release, STOP and link-loss stopping. Up to 80% command. Front stop 1 m. No rear protection.','Enable iPad'))return;
+ await action('start-tablet',{checks:{physical:true,clearArea:true,direction:true,stop:true,loss:true}});await poll();
+};
 function renderAtlas(q,located,canSelect,ready,frontWarning){
  const a=q.atlas;
  if(!a)return;
@@ -311,6 +343,9 @@ function render(){
  $('lastMotionStop').textContent=last?'Last motion stop: '+last.reason+' · '+last.speed.toFixed(2)+' m/s · '+Math.round(last.angular*180/Math.PI)+'°/s · '+Math.round(last.seconds*1000)+' ms · request '+Math.round(Math.max(Math.abs(last.demand.l),Math.abs(last.demand.r))*100)+'% · RPM '+(last.rpm?.map(Math.round).join('/')||'—'):'No motion stop captured in this session.';
  $('motor').textContent='Motor output: '+Math.round(s.cmd.l*100)+'% / '+Math.round(s.cmd.r*100)+'%';
  const mapReady=s.mapReady!==false;const o=own(),idle=s.mode==='idle',ready=hardwareReady(),available=!s.owner||o,manual=o&&s.armed&&!s.locked&&['idle','recording'].includes(s.mode);
+ $('padStart').hidden=!s.tablet?.present&&!s.tablet?.active;
+ $('padStart').textContent=s.tablet?.active?'Stop iPad':'Enable iPad';
+ $('padStart').disabled=!s.tablet?.active&&(!available||!idle||s.armed||!ready||!s.scan?.canStart||!(s.sonar>100));
  $('homeMapActions').hidden=!s.persistentRequested;
  $('confirmMap').hidden=!!s.mapConfirmed;
  $('confirmMap').disabled=!(available&&!document.hidden&&idle&&(!s.armed||s.rcManual&&o)&&s.persistentFrame&&!s.mapInvalidated&&s.tracking&&!s.bench&&!held.size&&!s.cmd.l&&!s.cmd.r);
@@ -327,7 +362,7 @@ function render(){
   if(d)$('motionMetrics').textContent+=' · Depth samples '+d[1]+' of '+d[0]+' · floor frames '+d[8]+' · awaiting floor '+d[7]+' · unavailable '+d[3]+' · errors '+d[5];
   $('routeStorage').textContent=s.mapConfirmed?'Saved home map':'Map waiting for localization';
  }else $('markerHelp').hidden=!s.persistentRequested;
- $('controlState').textContent=o?'You have control':s.owner?'Another controller active':'Click Take control';
+ $('controlState').textContent=s.tablet?.active?'iPad has control':o?'You have control':s.owner?'Another controller active':'Click Take control';
  $('controlState').className=o?'control-active':'control-wait';
  $('phoneReady').textContent=s.phone?.bumper?'Bumper event — inspect and enable on robot phone':ready?'Phone ready':s.phone?.localStop?'Phone STOP latched — inspect and reset locally':s.phone?.board==='RTR_520'?(s.phone?.autoReconnectSupported?'Preparing automatically':'On robot phone, tap Connect / prepare robot.'):(s.phone?.usbDescription||'Connect RTR-520 by USB and allow RoboRoute access.');
  const cutoff=s.rcFrontStop||100,frontWarning=s.sonar!=null&&s.sonar<=cutoff?'Front sonar '+Math.round(s.sonar)+' cm / '+cutoff+' cm stop · forward blocked. Reverse or turn away when clear.':null;
@@ -469,6 +504,11 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
  drawHistory(ctx,k,tx,tz,line);
  renderEvidence(ctx,k,tx,tz);
  for(const [i,j,b] of map){ctx.fillStyle=b===2?'#263744':b===1?'#e97757':'#36566b';ctx.fillRect(tx(i*cell),tz(j*cell),cell*k+.3,cell*k+.3);}
+ if(showEvidence&&historical?.repeated&&!planStage){
+  ctx.fillStyle='#ff805e';for(const [x,z] of historical.repeated){
+   const d=Math.max(4,k*.1);ctx.fillRect(tx(x)-d/2,tz(z)-d/2,d,d);
+  }
+ }
  if(profile){ctx.save();ctx.strokeStyle='#668eaa';ctx.setLineDash([7,5]);ctx.beginPath();ctx.arc(tx(profile.origin.x),tz(profile.origin.z),profile.radius*k,0,2*Math.PI);ctx.stroke();ctx.restore();}
  for(const [i,j] of nav.risk||[]){ctx.fillStyle='#e9a04d70';ctx.fillRect(tx(i*cell),tz(j*cell),cell*k+.3,cell*k+.3);}
  function line(points,color,width){if(!points?.length)return;ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=width;ctx.lineJoin='round';points.forEach((p,i)=>i?ctx.lineTo(tx(p.x),tz(p.z)):ctx.moveTo(tx(p.x),tz(p.z)));ctx.stroke();}

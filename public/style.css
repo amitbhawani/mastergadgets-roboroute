@@ -95,3 +95,7 @@
  .capture .drive-panel p{font-size:11px}
  .capture .drive-panel .dpad{grid-template-rows:repeat(3,38px)}
 }
+#padStart{color:#0c3029;background:#87e3c6}
+#overview:not([hidden]){display:flex;grid-column:1/-1;overflow-x:auto;gap:10px;max-width:100%;padding:2px 0 6px}
+#overview span{font-size:11px;color:#cfbdff;white-space:nowrap}
+#overview canvas{display:block;width:115px;height:64px;border-radius:6px}

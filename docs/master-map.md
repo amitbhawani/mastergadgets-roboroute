@@ -1,10 +1,25 @@
-# Master Gadgets RoboRoute · Master Map 1.5.1
+# Master Gadgets RoboRoute · Master Map 1.5.2
 
 Keep the OnePlus Mapper 1.5 app and its settings. This is a full Mac package.
 Park, release the arrows, click Finish drive and close the old server with
 Control+C in Terminal. Unzip and open Start-Live-Robot.command. Requires Node 20+.
 Open http://localhost:8081 and enter the new code. If the Mac Wi-Fi address changed,
 use the new Android pairing address printed in Terminal. Keep that address private.
+
+## iPad drive only
+
+Use trusted home Wi-Fi. Keep the full Mac login and the OnePlus pairing link private.
+Open the iPad drive-only URL printed in Terminal (ends in /drive) in Safari and
+enter the separate iPad code. Keep that tab visible. With the robot parked,
+wait for phone tracking, stopped wheels, healthy hardware and more than 1 m
+of front clearance. An adult on the Mac clicks Enable iPad and verifies
+the conditions. This hands over manual steering only. Use one arrow at a
+time. Diagonals steer while moving. Stop iPad or STOP ends the session.
+A lost connection or tracking ends control and requires a new adult start.
+This is a prototype, not a toy. An adult must first check braking, release,
+STOP and link loss, stay at the physical switch and keep people clear.
+Maximum command 80%. A 1 m front stop cannot protect the rear or sides.
+A new Terminal launch rotates both codes. Do not expose the server online.
 
 ## Map first
 The controller opens on Master map. Existing scan folders under
@@ -37,10 +52,21 @@ is not clearance. Use the scan selector to inspect originals. When recognition
 is uncertain, optional manual matching still needs the exact location and heading.
 
 ## Storage and limits
+The Mac compares every pair, including older scans with no link to the live
+robot. The counts show total travel including repeat visits. Each section
+has its own coordinates until new observations connect it. The small
+previews show other connected groups, each at its own scale. Coral indicates
+estimated obstacles supported by multiple passes without a contradicting
+ray or driven centreline in that cell. Unexplored space stays unknown.
+The main view follows the live frame. The private file includes original
+tracks, cell measurements and sonar, links, transforms, stable aligned sections
+and unresolved passes. The first migration backs up the earlier file.
+Let the background rebuild finish. Check the pair count before closing.
+No recorded video or phone keys are included. Keep the original folders too
+for visual recognition and future rebuilds.
 The original surveys stay independent. The combined view is rebuilt into a local
 master-room.json with links and separate tracks, merged 10 cm cells
-and sonar returns. Its orientation follows the selected pass. Only aligned distances
-are added. These are metres travelled, not a measure of room area or coverage.
+and sonar returns. Its orientation follows the selected pass. All recorded distances count toward total travel. These are metres travelled, not a measure of room area or coverage.
 Geometry estimated from a moving phone or sonar can drift or match the wrong
 place. Verify visually. Repeated patterns, featureless walls, moving furniture,
 reflections or insufficient overlap may prevent matching. Keep the entire private
