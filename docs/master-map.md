@@ -1,6 +1,6 @@
-# Master Gadgets RoboRoute · Master Map 1.5.3
+# Master Gadgets RoboRoute · Master Map 1.6.0
 
-Keep the OnePlus Mapper 1.5 app and its settings. This is a full Mac package.
+The Mac package is standalone. Close the previous phone app. Install the separate RoboRoute 1.6 APK on the OnePlus for improved visual capture. Enter the same measured lens height and the private address printed on the Mac. Allow USB and camera access. The older Mapper 1.5 phone app can still connect with less landmark coverage.
 Park, release the arrows, click Finish drive and close the old server with
 Control+C in Terminal. Unzip and open Start-Live-Robot.command. Requires Node 20+.
 Open http://localhost:8081 and enter the new code. If the Mac Wi-Fi address changed,
@@ -83,3 +83,11 @@ The raw log is bounded at 256 MB per launch.
 Each survey saves up to 12,000 path points, 5,000 sonar endpoints and 20,000
 geometry cells. Brief camera-only estimates are not used for travel.
 This supervised test build has not been validated for autonomous arrival in your home.
+
+## Visual mapping
+
+Start at any point. Drive and map a short slow circuit, returning to a distinctive view in the same direction. Keep the camera steady and well lit. Watch for the new keyframe count to rise, then finish the drive and let the background update complete. Mint shows corrected survey tracks. A loop constraint is a pair of matching views supported by another view. A single circuit may produce many constraints, or zero if evidence is weak.
+
+The Mac keeps a one-time verified copy of existing room-scans beside that folder before migration. Keep your own backup too. New private .survey.slam.jsonl records hold timed features, depth and sensor observations. Never publish them. Rebuilding uses the original survey every time. Pose corrections affect the survey display only. Old untimed cells cannot be corrected individually. A continuous-looking path or a successful alignment is insufficient to authorize driving.
+
+The Android app uses ARCore camera and inertial tracking. It supplements sparse features with textured corners located by measured depth or two-view triangulation. The Mac checks appearance and 3D geometry, fits a robust planar pose graph with calibrated wheel and gyro evidence when available, and compares independent scans using sonar and measured scene structure. Reflection, repeated furniture, uncertain scale and motion blur can still cause errors. Do not use for unattended navigation.

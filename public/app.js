@@ -94,6 +94,12 @@ function renderMaster(q,located,ready){
   }
   $('rcManual').textContent='Drive & map';
   $('mapNote').textContent='Blue · this pass    /    Violet · aligned passes    /    Amber · sonar    /    Coral · repeated obstacle estimates';
+  if(!planStage&&m?.info?.slam){
+   const a=m.info.slam;
+   $('masterLine').textContent+=' · '+a.frames+' new keyframes · '+a.loops+' loop constraints · '+a.cycles+' closed scan cycles';
+   if(a.activeLoops)$('mapNote').textContent='Mint · corrected path    /    Blue · original    /    Violet · previous passes';
+  }
+  if(q.slamError)$('masterLine').textContent='Visual log failed. Park and check Mac storage.';
   if(q.log&&q.log!=='recording')$('masterLine').textContent+=' · Raw sensor log '+q.log;
   if(!q.atlas.error&&!q.atlas.full)$('atlasMeter').textContent=q.ranges+' sonar points · '+q.atlas.frames+' camera scans this pass';
   if(s.connected&&ready&&s.phone?.mapper&&!s.phone?.bumper&&!s.phone?.localStop&&!s.mapInvalidated&&!q.atlas.error&&!s.homeNavigation?.active&&s.mode==='idle'){
@@ -184,7 +190,7 @@ function renderAtlas(q,located,canSelect,ready,frontWarning){
  if(a.error){$('rcManual').disabled=true;$('nextStep').textContent='Check storage on the Mac. Room detail could not be saved.';}
  if(!s.depthFresh&&a.frames)$('sceneState').textContent=a.frames.toLocaleString()+' scans';
  if(!q.positions&&q.canAlign)$('placeState').textContent='Ready';
- if(s.connected&&!s.phone?.mapper)$('nextStep').textContent='Open RoboRoute Mapper 1.5 on the OnePlus for independent camera capture.';
+ if(s.connected&&!s.phone?.mapper)$('nextStep').textContent='Open RoboRoute 1.6 on the OnePlus for independent camera capture.';
  $('atlasTools').classList.toggle('recording',!!s.rcManual);
  renderMaster(q,located,ready);
  void readAtlas();
@@ -529,6 +535,11 @@ function draw(){const c=$('map'),ctx=c.getContext('2d'),w=c.width,h=c.height,cel
    const p=scanChoice||first;
    ctx.save();ctx.translate(tx(p.x),tz(p.z));ctx.rotate(p.yaw);ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-10,0);ctx.lineTo(20,0);ctx.lineTo(11,-8);ctx.moveTo(20,0);ctx.lineTo(11,8);ctx.stroke();ctx.restore();
   }
+ }
+ if(!planStage&&master?.room===s.scan?.room&&master?.corrected){
+  ctx.fillStyle='#9fffe07a';
+  for(const [x,,z] of master.correctedCloud||[])ctx.fillRect(tx(x)-1,tz(z)-1,2,2);
+  for(const seg of master.corrected)line(seg,'#65f7bc',2.5);
  }else for(const seg of s.journal?.segments||[])line(seg,'#f3ba63',3);
  drawPlan(ctx,line,tx,tz);
  line(s.record?.points||s.pausedRecord?.points,'#ffc777',3);line(s.planned,'#53e6a8',4);line(s.mapDraft?.points,'#ffc777',4);line(nav.preview?.path,'#53e6a8',3);

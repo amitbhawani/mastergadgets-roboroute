@@ -113,12 +113,12 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
  }
  private void previewFrame(Frame f,Camera c,long t,Pose origin,RobotLink.PoseSample pose){
   boolean show=robot.previewRequested()&&t-lastPreview>=500;
-  boolean learn=persistentMode&&origin!=null&&pose!=null&&t-lastVisualAt>=700;
+  boolean learn=persistentMode&&origin!=null&&pose!=null&&t-lastVisualAt>=450;
   boolean capture=fullDepth&&persistentMode&&origin!=null&&pose!=null&&t-lastRoomAt>=450;
   if(!capture&&!show&&!learn&&t-lastLumaAt<1000)return;
   try(Image image=f.acquireCameraImage()){
    if(t-lastLumaAt>=1000){lastLumaAt=t;int luma=sceneLuma(image);if(luma>=0)robot.sceneLuma(luma,t);}
-   if(learn){lastVisualAt=t;JSONArray features=naturalLandmarks.capture(f,c,origin,image);if(features!=null)robot.setVisualKeyframe(new RobotLink.VisualKeyframe(++visualId,t,pose,features));}
+   if(learn){lastVisualAt=t;JSONArray features=naturalLandmarks.capture(f,c,origin,image,t);if(features!=null)robot.setVisualKeyframe(new RobotLink.VisualKeyframe(++visualId,t,pose,features));}
    if(capture){
     lastRoomAt=t;
     Pose local=origin.compose(c.getPose());
@@ -192,6 +192,7 @@ final class SpatialCamera implements GLSurfaceView.Renderer {
    if(age<0){if(now-lastDepthAt>1600)robot.depthState("waiting-fresh-depth");return;}
    now-=age;
    int floorCount=0;JSONArray points=new JSONArray();List<float[]> measured=readDepthPoints(d,conf,c,pose);
+   if(persistentMode)naturalLandmarks.depth(measured,now);
    // Height-relative room geometry can arrive before a reliable navigation plane.
    if(persistentMode&&now-lastSpatialAt>=800){
     lastSpatialAt=now;JSONArray xyz=new JSONArray();int step=Math.max(1,(measured.size()+899)/900);

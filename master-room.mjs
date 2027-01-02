@@ -1,5 +1,8 @@
 // A re-buildable survey. No pose, saved floor, controller state or motor
 // command is ever written from this module. Each pass keeps its own origin.
+import {correctScan} from './slam.mjs';
+import {optimize} from './pose-graph.mjs';
+import {matchDepth} from './depth-match.mjs';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,8 +20,15 @@ function load(book,id){
  if(!layer.count)return null;
  let frames=[];
  try{const v=JSON.parse(fs.readFileSync(file+'.visual-local-v1','utf8'));if(v.format===1&&validateKeyframes(v.frames))frames=v.frames;}catch{}
+ let voxels=[];
+ const depth=file+'.spatial-local-v1';
+ if(fs.existsSync(depth)){
+  const data=JSON.parse(fs.readFileSync(depth,'utf8'));
+  if(data.format!==1||!Array.isArray(data.points)||data.points.length>30000||!data.points.every(q=>Array.isArray(q)&&q.length===3&&q.every(x=>Number.isFinite(x)&&Math.abs(x)<=100)))throw Error('Invalid depth file');
+  voxels=data.points;
+ }
  const features=[...atlas.cells.values()].filter(q=>q[4]>=2||q[5]>=2).map(q=>({x:q[0]*.1+.05,z:q[1]*.1+.05}));
- return {id,layer,atlas,frames,features,echoes:[...layer.echoes.values()].map(asPoint),anchor:layer.point(0,0)};
+ return {id,layer,atlas,voxels,frames,features,echoes:[...layer.echoes.values()].map(asPoint),anchor:layer.point(0,0)};
 }
 const evenly=(a,n)=>a.length<=n?a:Array.from({length:n},(_,i)=>a[Math.floor(i*a.length/n)]);
 function bundle(src,t){
@@ -85,7 +95,19 @@ export function solveGroups(ids,edges){
   // separate until the inconsistency is resolved. Never splice a path.
   if(bad)for(const id of queue){
    conflicts.add(id);groups.push({origin:id,poses:new Map([[id,zero]]),tree:[]});
-  }else groups.push({origin,poses,tree});
+   }else{
+   const keys=new Map(queue.map((id,i)=>[id,i]));
+   const graph=edges.filter(e=>keys.has(e.left)&&keys.has(e.right)).map(e=>({
+    i:keys.get(e.right),j:keys.get(e.left),m:e.result.a,
+    s:e.result.method?.includes('landmarks')?.045:.08,r:.045
+   }));
+   const cycles=graph.length-tree.length;
+   if(cycles>0){
+    const adjusted=optimize(queue.map(id=>poses.get(id)),graph);
+    queue.forEach((id,i)=>poses.set(id,adjusted.poses[i]));
+   }
+   groups.push({origin,poses,tree,cycles});
+  }
  }
  return {groups,conflicts};
 }
@@ -119,24 +141,30 @@ export function repeatedReturns(scans,poses){
 export function buildMaster(root,active,cache=new Map()){
  const book=new RoomBook(root);
  if(!active||book.active!==active)return null;
- const scans=[active,...book.names.filter(n=>n!==active)].map(id=>load(book,id)).filter(Boolean);
- if(scans[0]?.id!==active)return null;
- const known=loadLinks(book.dir,scans),edges=[],disputed=new Set();
+ const originals=[active,...book.names.filter(n=>n!==active)].map(id=>load(book,id)).filter(Boolean);
+ if(originals[0]?.id!==active)return null;
+ const raw=new Map(originals.map(s=>[s.id,s]));
+ const scans=originals.map(u=>correctScan(u));
+ const known=loadLinks(book.dir,originals),edges=[],disputed=new Set();
  const byId=new Map(scans.map(s=>[s.id,s]));
  const ids=[...byId.keys()].sort();
- const version=new Map(scans.map(s=>[s.id,createHash('sha256').update(JSON.stringify([s.anchor,s.echoes,s.features,s.frames])).digest('hex')]));
+ const version=new Map(scans.map(s=>[s.id,createHash('sha256').update(JSON.stringify([s.anchor,s.echoes,s.features,s.frames,s.voxels])).digest('hex')]));
  let comparisons=0;
  for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){
   const a=byId.get(ids[i]),b=byId.get(ids[j]),key=a.id+'|'+b.id;
   const stamp=version.get(a.id)+version.get(b.id);
   let m=cache.get(key);
-  if(!m||m.version!==stamp){m={version:stamp,result:alignScans(a,b)};cache.set(key,m);}
+  if(!m||m.version!==stamp){
+   const base=alignScans(a,b),depth=matchDepth(a,b);
+   const clash=base&&depth&&(dist(base.a,depth.a)>.24||Math.abs(wrap(base.a.yaw-depth.a.yaw))>.12);
+   m={version:stamp,result:clash?null:base||depth,clash};cache.set(key,m);}
   comparisons++;
   const prior=known.get(key);
+  if(m.clash){disputed.add(a.id);disputed.add(b.id);continue;}
   if(prior&&m.result&&(dist(prior.result.a,m.result.a)>.24||Math.abs(wrap(prior.result.a.yaw-m.result.a.yaw))>.12)){
    disputed.add(a.id);disputed.add(b.id);continue;
   }
-  if(prior||m.result)edges.push(prior||{left:a.id,right:b.id,a:witness(a),b:witness(b),result:m.result});
+  if(prior||m.result)edges.push(prior||{left:a.id,right:b.id,a:witness(raw.get(a.id)),b:witness(raw.get(b.id)),result:m.result});
  }
  const {groups,conflicts}=solveGroups(ids,edges.filter(e=>!disputed.has(e.left)&&!disputed.has(e.right)));
  for(const id of disputed)conflicts.add(id);
@@ -151,7 +179,11 @@ export function buildMaster(root,active,cache=new Map()){
    metres:parts.reduce((t,s)=>t+s.layer.metres,0),positions:parts.reduce((t,s)=>t+s.layer.count,0),
    repeated:parts.length>1?repeatedReturns(parts,g.poses):[]};
  }).sort((a,b)=>b.passes-a.passes||b.metres-a.metres);
- const info={comparisons,groups:sections.length,aligned:scans.length-sections.length,
+ const slam={frames:scans.reduce((n,s)=>n+s.stats.frames,0),loops:scans.reduce((n,s)=>n+s.stats.loops,0),
+  legacyFrames:originals.reduce((n,s)=>n+s.frames.length,0),cycles:groups.reduce((n,g)=>n+(g.cycles||0),0),
+  activeLoops:scans[0].stats.loops,activeFrames:scans[0].stats.frames,
+  maxShift:Math.max(...scans.map(s=>s.stats.shift))};
+ const info={slam,comparisons,groups:sections.length,aligned:scans.length-sections.length,
   largest:sections[0].passes,totalMetres:sections.reduce((t,s)=>t+s.metres,0),
   totalPositions:sections.reduce((t,s)=>t+s.positions,0),conflicts:conflicts.size};
  const repeated=sections.find(g=>g.origin===current.origin).repeated.map(([x,z,n])=>{
@@ -164,13 +196,14 @@ export function buildMaster(root,active,cache=new Map()){
  previousMetres:history.reduce((n,v)=>n+v.layer.metres,0),previousPositions:history.reduce((n,v)=>n+v.layer.count,0)};
  // Preserve original geometry so this private file is a complete survey
  // even if an alignment is later withdrawn. No images, PINs or pairing tokens.
- const sources=scans.map(u=>({id:u.id,metres:u.layer.metres,tracks:u.layer.tracks,
-  echoes:[...u.layer.echoes.values()],cells:[...u.atlas.cells.values()],bridge:u.atlas.bridge}));
+ const sources=originals.map(u=>({id:u.id,metres:u.layer.metres,tracks:u.layer.tracks,
+  echoes:[...u.layer.echoes.values()],cells:[...u.atlas.cells.values()],bridge:u.atlas.bridge,voxels:u.voxels}));
  // Materialize each connected section in a stable coordinate frame.
  for(const g of sections)if(g.passes>1){
   const t=new Map(Object.entries(g.transforms));g.geometry=bundle([...t.keys()].map(id=>byId.get(id)),t);
  }
- const full={...base,revision:2,savedAt:new Date().toISOString(),sections,sources,established:[...known.values()],...bundle(joined,poses),
+ const corrections=scans.filter(u=>u.solution).map(u=>({id:u.id,...u.solution,stats:u.stats}));
+ const full={...base,revision:3,corrections,savedAt:new Date().toISOString(),sections,sources,established:[...known.values()],...bundle(joined,poses),
   unplaced:scans.filter(u=>!poses.has(u.id)).map(u=>({id:u.id,tracks:u.layer.tracks,echoes:[...u.layer.echoes.values()],cells:[...u.atlas.cells.values()]}))};
  const dest=path.join(book.dir,'master-room.json'),tmp=dest+'.tmp';
  if(JSON.parse(fs.readFileSync(book.index,'utf8'))!==active)return null;
@@ -178,12 +211,15 @@ export function buildMaster(root,active,cache=new Map()){
  if(fs.existsSync(dest)){
   const old=JSON.parse(fs.readFileSync(dest,'utf8'));
   if(old.sources?.some(s=>s.tracks.flat().length>(byId.get(s.id)?.layer.count??0)||
-   s.echoes.length>(byId.get(s.id)?.echoes.length??0)||s.cells.length>(byId.get(s.id)?.atlas.cells.size??0))){
+   s.echoes.length>(byId.get(s.id)?.echoes.length??0)||s.cells.length>(byId.get(s.id)?.atlas.cells.size??0)||(s.voxels?.length||0)>(raw.get(s.id)?.voxels.length??0))){
    if(!fs.existsSync(dest+'.before-shrink'))fs.copyFileSync(dest,dest+'.before-shrink',fs.constants.COPYFILE_EXCL);
+   if(old.sources.some(s=>raw.has(s.id)&&JSON.stringify(s.tracks[0][0])===JSON.stringify(raw.get(s.id).anchor)&&
+    (s.tracks.flat().length>raw.get(s.id).layer.count||s.echoes.length>raw.get(s.id).echoes.length||s.cells.length>raw.get(s.id).atlas.cells.size||(s.voxels?.length||0)>raw.get(s.id).voxels.length)))
+    throw Error('Incomplete survey. Previous master kept.');
   }
   const oldIds=old.sources?.map(s=>s.id)||[old.room,...(old.pending||[]).map(p=>p.id),...(old.established||[]).flatMap(e=>[e.left,e.right])];
   if(oldIds.some(id=>!byId.has(id)))throw Error('Missing saved survey. Previous master kept.');
-  if(old.revision!==2&&!fs.existsSync(dest+'.before-1.5.2'))fs.copyFileSync(dest,dest+'.before-1.5.2',fs.constants.COPYFILE_EXCL);
+  if(old.revision!==3&&!fs.existsSync(dest+'.before-1.6.0'))fs.copyFileSync(dest,dest+'.before-1.6.0',fs.constants.COPYFILE_EXCL);
  }
  fs.writeFileSync(tmp,JSON.stringify(full),{mode:0o600});
  if(JSON.parse(fs.readFileSync(book.index,'utf8'))!==active){fs.unlinkSync(tmp);return null;}
@@ -199,13 +235,13 @@ export function buildMaster(root,active,cache=new Map()){
   const k=Math.min(154/Math.max(.1,X-x),82/Math.max(.1,Z-z));
   return {passes:g.passes,metres:g.metres,lines:evenly(paths,100).map(seg=>seg.map(p=>[Math.round(82+(p.x-(X+x)/2)*k),Math.round(46+(p.z-(Z+z)/2)*k)]))};
  });
- return {...base,overview,repeated:evenly(repeated,8000),tracks:past.tracks.map(seg=>seg.filter((_,i)=>i%step===0||i===seg.length-1)),echoes:evenly(past.echoes,6000),cells:evenly(past.cells,16000)};
+ return {...base,overview,corrected:scans[0].solution?.tracks,correctedCloud:evenly(scans[0].solution?.cloud||[],4000),repeated:evenly(repeated,8000),tracks:past.tracks.map(seg=>seg.filter((_,i)=>i%step===0||i===seg.length-1)),echoes:evenly(past.echoes,6000),cells:evenly(past.cells,16000)};
 }
 if(!isMainThread&&workerData?.masterRoom){
  const cache=new Map();let prior='';
  parentPort.on('message',({root,room,files})=>{
   try{
-   const key=room+'|'+files.map(file=>['.survey','.atlas','.visual-local-v1'].map(ext=>fs.statSync(file+ext,{throwIfNoEntry:false})?.mtimeMs||0).join(',')).join('|');
+   const key=room+'|'+files.map(file=>['.survey','.atlas','.visual-local-v1','.spatial-local-v1','.survey.slam.jsonl'].map(ext=>fs.statSync(file+ext,{throwIfNoEntry:false})?.mtimeMs||0).join(',')).join('|');
    if(key===prior){parentPort.postMessage({same:true});return;}
    const result=buildMaster(root,room,cache);
    if(result){

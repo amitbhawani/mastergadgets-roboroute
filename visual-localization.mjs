@@ -26,7 +26,7 @@ export function registerKeyframe(current,saved){
  const ms=pairs(current,saved);if(ms.length<12)return null;
  let best=[];
  // Deterministic exhaustive hypotheses are bounded by MAX_FEATURES.
- for(let i=0;i<ms.length;i++)for(let j=i+1;j<ms.length;j++){
+ for(let i=0;i<ms.length&&best.length<ms.length;i++)for(let j=i+1;j<ms.length&&best.length<ms.length;j++){
   const a=ms[i],b=ms[j],dx=b.p.x-a.p.x,dz=b.p.z-a.p.z,DX=b.q.x-a.q.x,DZ=b.q.z-a.q.z;
   const d=Math.hypot(dx,dz);if(d<.35||Math.abs(d-Math.hypot(DX,DZ))>.13)continue;
   const yaw=wrap(Math.atan2(DZ,DX)-Math.atan2(dz,dx)),model=transform(a.p,a.q,yaw);

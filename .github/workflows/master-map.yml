@@ -19,10 +19,10 @@ jobs:
       - run: bash scripts/test-standalone-package.sh && bash scripts/package-master.sh
       - run: |
           mkdir /tmp/rr-unpacked
-          unzip -q dist/RoboRoute-Master-Map-1.5.3-Mac.zip -d /tmp/rr-unpacked
-          cd /tmp/rr-unpacked/RoboRoute-Master-Map-1.5.3
+          unzip -q dist/RoboRoute-Master-Map-1.6.0-Mac.zip -d /tmp/rr-unpacked
+          cd /tmp/rr-unpacked/RoboRoute-Master-Map-1.6.0
           test -x Start-Live-Robot.command
-          grep -F 'MASTER MAP 1.5.3' public/index.html
+          grep -F 'MASTER MAP 1.6.0' public/index.html
           node --check public/app.js
           node --check master-room.mjs
           node --check scan-match.mjs
@@ -31,11 +31,44 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: master-mac
-          path: dist/RoboRoute-Master-Map-1.5.3-Mac.zip
+          path: dist/RoboRoute-Master-Map-1.6.0-Mac.zip
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - run: |
+          javac -d /tmp/rr-anchor android/app/src/main/java/com/mastergadgets/deliveryrobot/RollingAnchors.java android/floor-test/RollingAnchorsTest.java android/app/src/main/java/com/mastergadgets/deliveryrobot/DepthFrames.java android/floor-test/DepthFramesTest.java
+          java -cp /tmp/rr-anchor com.mastergadgets.deliveryrobot.DepthFramesTest
+          java -cp /tmp/rr-anchor com.mastergadgets.deliveryrobot.RollingAnchorsTest
+      - run: gradle -p android :app:assembleDebug --no-daemon --stacktrace
+      - run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk'
+
+      - run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > /tmp/manifest.txt
+          grep -F "package: name='com.mastergadgets.deliveryrobot.mapper16' versionCode='21007'" /tmp/manifest.txt
+          grep -F "launchable-activity: name='com.mastergadgets.deliveryrobot.MainActivity'" /tmp/manifest.txt
+          cp "$APK" RoboRoute-13R-Mapper-1.6.0.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: field-phone
+          path: RoboRoute-13R-Mapper-1.6.0.apk
           if-no-files-found: error
   package:
-    if: github.event.head_commit.message == 'Publish Master Map 1.5.3 for Mac'
-    needs: verify
+    if: github.event.head_commit.message == 'Publish Master Map 1.6.0 for Mac'
+    needs: [verify, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -44,13 +77,17 @@ jobs:
         with:
           name: master-mac
           path: dist
-      - name: Publish Mac controller
+      - uses: actions/download-artifact@v4
+        with:
+          name: field-phone
+          path: dist
+      - name: Publish mapping apps
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
-          unzip -tq RoboRoute-Master-Map-1.5.3-Mac.zip
-          sha256sum *.zip > SHA256SUMS.txt
-          gh release create v2.1.0-pilot.1.5.3 RoboRoute-Master-Map-1.5.3-Mac.zip SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "RoboRoute Master Map 1.5.3 · Mac" --notes "Keep the OnePlus 1.5 APK. The Mac compares all scan pairs and stores all groups in one private master file. The supervised iPad remote at /drive adds a front camera preview, Pause, short tracking gap recovery and a visible stop reason. Camera updates about twice per second. Watch the robot directly. Press a new arrow after a pause. STOP ends the session. Mapping opens first. Download the aligned view as PNG while parked. Destinations require independently verified live floor. Supervised test build. Keep a physical stop operator nearby. Physical alignment and autonomous return are unverified. See START-HERE.txt."
-          gh release view v2.1.0-pilot.1.5.3 --json tagName,isPrerelease,url,assets
+          unzip -tq RoboRoute-Master-Map-1.6.0-Mac.zip
+          sha256sum *.apk *.zip > SHA256SUMS.txt
+          gh release create v2.1.0-pilot.1.6.0 RoboRoute-Master-Map-1.6.0-Mac.zip RoboRoute-13R-Mapper-1.6.0.apk SHA256SUMS.txt --target "$GITHUB_SHA" --prerelease --title "RoboRoute Master Map 1.6.0 · Mac and OnePlus" --notes "Supervised mapping build. Back up the entire private data folder. Start the Mac app first. Use the new separate RoboRoute 1.6 Android app with the same measured camera height and pairing details. The Mac compares scans using landmarks, depth and sonar, records timed observations and corrects verified loops in the survey only. Unmatched sections stay separate. No automatic motion or clearance from survey data. Physical loop closure and autonomous arrival remain unverified. See START-HERE.txt."
+          gh release view v2.1.0-pilot.1.6.0 --json tagName,isPrerelease,url,assets

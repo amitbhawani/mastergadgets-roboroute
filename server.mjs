@@ -1,3 +1,4 @@
+import {SlamCapture,snapshot} from './slam-capture.mjs';
 import {Tablet} from './tablet.mjs';
 import {MasterRoom} from './master-room.mjs';
 import {recoverRoom} from './recover-room.mjs';
@@ -28,6 +29,8 @@ const mapper=args.includes('--room-mapper'),detailed=mapper||args.includes('--fr
 const trace=!sim&&args.includes('--trace-sensors')?new SensorTrace(path.join(data,'private-sensor-trace-'+Date.now()+'.jsonl'),detailed?{detailed:true,maxBytes:256_000_000}:{}):null;
 const book=!sim&&detailed?new RoomBook(data):null;
 if(book)book.mapper=mapper;
+if(book&&mapper)snapshot(book);
+const capture=book&&mapper?new SlamCapture():null;
 if(book&&mapper)try{
  const restored=recoverRoom(book,data);
  if(restored)console.log('Recovered a previous path on this Mac ('+restored.metres.toFixed(2)+' m). No Home required.');
@@ -106,7 +109,7 @@ const server=http.createServer(async(req,res)=>{
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(master.data.json);return;
   }
   if(req.method==='GET'&&u.pathname==='/api/state'){const state=engine.state(Number(u.searchParams.get('map'))!==engine.mapVersion);if(master&&master.data?.room===book.active)state.masterRev=master.serial;if(tablet&&local(req))state.tablet={present:tablet.present,active:tablet.active,waiting:tablet.pausedAt!==null,reason:tablet.reason};
-  if(state.scan&&trace)state.scan.log=trace.failed?'failed':trace.closed?'full':'recording';send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
+  if(state.scan&&capture)state.scan.slamError=capture.failed;if(state.scan&&trace)state.scan.log=trace.failed?'failed':trace.closed?'full':'recording';send(res,200,{...state,camera:!sim&&frame&&Date.now()-frameAt<2000?frameSeq:null});return;}
   if(req.method==='GET'&&u.pathname==='/api/atlas'&&engine.atlas){send(res,200,{room:book.active,...engine.atlas.view()});return;}
   if(req.method==='GET'&&u.pathname==='/api/survey'&&book){send(res,200,{room:book.active,...engine.layer.view()});return;}
   if(req.method==='GET'&&u.pathname==='/api/room'){send(res,200,{room:book?.active,revision:engine.roomScene.revision,points:engine.markerless?engine.roomScene.points():[]});return;}
@@ -127,7 +130,7 @@ wss.on('connection',ws=>{
  let alive=true;ws.on('pong',()=>alive=true);const ping=setInterval(()=>{if(!alive){ws.terminate();return;}alive=false;ws.ping();},4000);
  ws.on('message',(data,binary)=>{
   if(binary){if(data.length>300&&data.length<300000&&data[0]===255&&data[1]===216&&data.at(-2)===255&&data.at(-1)===217){frame=Buffer.from(data);frameAt=Date.now();frameSeq++;}return;}
-  try{const v=JSON.parse(data.toString());if(v.type==='telemetry'){engine.report(v);tablet?.check();trace?.sample(v,book?{room:book.active,transform:engine.mapReady?engine.localTransform:null,located:!!(engine.tracking&&engine.mapReady&&engine.localTransform),mode:engine.mode}:null);}}
+  try{const v=JSON.parse(data.toString());if(v.type==='telemetry'){engine.report(v);tablet?.check();if(capture)try{capture.observe(engine,v);}catch{capture.failed=true;}trace?.sample(v,book?{room:book.active,transform:engine.mapReady?engine.localTransform:null,located:!!(engine.tracking&&engine.mapReady&&engine.localTransform),mode:engine.mode}:null);}}
   catch(e){console.warn('Invalid phone message; closing link.');ws.terminate();}
  });
  ws.on('error',()=>ws.terminate());ws.on('close',()=>{clearInterval(ping);if(bot===ws){bot=null;frame=null;engine.disconnect();trace?.event('disconnect');console.log('Robot link disconnected.');}});
@@ -147,7 +150,7 @@ if(master){
 }
 const timer=setInterval(()=>{try{engine.tick();tablet?.check();}catch(e){engine.stop('Controller error — stopped.',true);console.error(e.message);}},50);
 server.listen(port,'0.0.0.0',()=>{
- console.log('\nMaster Gadgets RoboRoute '+(mapper?'Master Map 1.5.3':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
+ console.log('\nMaster Gadgets RoboRoute '+(mapper?'Master Map 1.6.0':'Map Pilot 1.4')+' (Mac) — '+(sim?'SIMULATION (no hardware commands)':'LIVE · initially disarmed'));
  console.log('Access code: '+pin+'\nMac: http://localhost:'+port);
  let interfacesList={};try{interfacesList=os.networkInterfaces();}catch{}
  const addresses=lanAddresses(interfacesList,process.env.MG_LAN_IP);
@@ -155,5 +158,5 @@ server.listen(port,'0.0.0.0',()=>{
  for(const line of pairingLines(addresses,port,key,sim))if(!tablet||!line.startsWith('iPad:'))console.log(line);
  console.log('Keep this private. No port forwarding. Physical stop operator required.');
 });
-let shutting=false;function shutdown(){if(shutting)return;shutting=true;clearInterval(timer);engine.stop('Server stopped.',true);simulator?.close();trace?.event('shutdown');trace?.close();setTimeout(()=>{bot?.terminate();server.close();process.exit(0);},250).unref();}
+let shutting=false;function shutdown(){if(shutting)return;shutting=true;clearInterval(timer);engine.stop('Server stopped.',true);simulator?.close();trace?.event('shutdown');trace?.close();capture?.close();setTimeout(()=>{bot?.terminate();server.close();process.exit(0);},250).unref();}
 server.on('error',e=>{console.error(e.message);shutdown();});process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);process.on('uncaughtException',e=>{console.error(e);shutdown();});

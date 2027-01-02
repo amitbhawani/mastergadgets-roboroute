@@ -35,3 +35,6 @@ room-scans/
 *.survey*
 
 *.atlas*
+*.slam.jsonl*
+master-room.json*
+room-scans-before-slam-*/
